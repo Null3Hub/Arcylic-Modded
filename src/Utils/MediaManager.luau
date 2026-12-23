@@ -13,7 +13,7 @@ local function safeGet(name: string): (...any) -> ...any?
     local sources = {}
 
     local ok, env = pcall(function()
-        local genv = rawget(_G, "getgenv")
+        local genv = (_G :: any).getgenv
         if type(genv) == "function" then
             return genv()
         end
@@ -25,7 +25,7 @@ local function safeGet(name: string): (...any) -> ...any?
 
     ok, env = pcall(function()
         if type(getfenv) == "function" then
-            return getfenv()
+            return getfenv(0)
         end
         return nil
     end)
@@ -36,8 +36,10 @@ local function safeGet(name: string): (...any) -> ...any?
     table.insert(sources, _G)
 
     for _, src in ipairs(sources) do
-        local fn = rawget(src, name) :: any
-        if type(fn) == "function" then
+        local getOk, fn = pcall(function()
+            return src[name]
+        end)
+        if getOk and type(fn) == "function" then
             return fn
         end
     end
@@ -50,7 +52,7 @@ local readFile = safeGet("readfile")
 local isFile = safeGet("isfile")
 local makeFolder = safeGet("makefolder")
 local isFolder = safeGet("isfolder")
-local getCustomAsset = safeGet("getcustomasset")
+local getCustomAsset = safeGet("getcustomasset") or safeGet("getsynasset")
 
 local HttpService = Services.HttpService
 
@@ -270,6 +272,14 @@ function MediaManager:Image(source: string): string
     end
 
     if not (writeFile and isFile and getCustomAsset) then
+        warn(
+            string.format(
+                "[AcrylicUI MediaManager] Missing executor APIs (writefile=%s, isfile=%s, getcustomasset=%s)",
+                tostring(writeFile ~= nil),
+                tostring(isFile ~= nil),
+                tostring(getCustomAsset ~= nil)
+            )
+        )
         return ""
     end
 
@@ -295,23 +305,23 @@ function MediaManager:Image(source: string): string
     end
 
     local body = fetchUrl(source)
-    if not body or #body < 128 then
-        return ""
-    end
-    if isHtmlResponse(body) then
+    if not body then
+        warn("[AcrylicUI MediaManager] Failed to download image: " .. source)
         return ""
     end
 
     local fileName = randomFileName(ext)
     local filePath = self._cacheFolder .. "/" .. fileName
 
-    local writeOk = pcall(writeFile, filePath, body)
+    local writeOk, writeErr = pcall(writeFile, filePath, body)
     if not writeOk or not isFile(filePath) then
+        warn("[AcrylicUI MediaManager] Failed to write cached image: " .. tostring(writeErr))
         return ""
     end
 
     local assetOk, assetId = pcall(getCustomAsset, filePath)
     if not assetOk or type(assetId) ~= "string" or assetId == "" then
+        warn("[AcrylicUI MediaManager] getcustomasset failed: " .. tostring(assetId))
         return ""
     end
 
