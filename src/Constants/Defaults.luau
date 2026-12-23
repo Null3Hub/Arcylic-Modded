@@ -141,6 +141,9 @@ local Defaults = {
             Title = "Paragraph",
             Content = "Description text here.",
         },
+        Image = {
+            AspectRatio = "16:9",
+        },
         ConfigUI = {
             SectionTitle = "Configuration",
             ConfigName = "Config Name",

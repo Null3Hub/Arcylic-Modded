@@ -229,6 +229,11 @@ local Sizes = {
         ContentTop = 22,
     },
 
+    Image = {
+        MaxHeight = 200,
+        DefaultHeight = 150,
+    },
+
     Component = {
         HeightWithDescription = 50,
         LabelLeft = 10,

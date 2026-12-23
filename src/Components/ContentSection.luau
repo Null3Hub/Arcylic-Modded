@@ -11,6 +11,7 @@ local Toggle = require(script.Parent.Toggle)
 local Slider = require(script.Parent.Slider)
 local Dropdown = require(script.Parent.Dropdown)
 local TextBox = require(script.Parent.TextBox)
+local Image = require(script.Parent.Image)
 
 local ContentSection = {}
 ContentSection.__index = ContentSection
@@ -145,6 +146,10 @@ end
 
 function ContentSection:TextBox(config)
     return self:_AddElement(TextBox.new(self._container, config, self._window))
+end
+
+function ContentSection:Image(config)
+    return self:_AddElement(Image.new(self._container, config))
 end
 
 function ContentSection:CreateConfigSection()

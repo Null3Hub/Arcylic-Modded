@@ -200,6 +200,11 @@ function Tab:CreateConfigSection()
     return section:CreateConfigSection()
 end
 
+function Tab:CreateSabotageSection()
+    local section = self:CreateSection("Sabotage")
+    return section:CreateSabotageSection()
+end
+
 function Tab:Destroy()
     for _, element in ipairs(self._elements) do
         if element.Destroy then

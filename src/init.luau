@@ -48,12 +48,15 @@ AcrylicUI.Icons = require(script.Constants.Icons)
 AcrylicUI.Layers = require(script.Constants.Layers)
 
 -- Utilities (exposed for advanced usage)
+local MediaManager = require(script.Utils.MediaManager)
+
 AcrylicUI.Utils = {
     Create = require(script.Utils.Create),
     Tween = require(script.Utils.Tween),
     Draggable = require(script.Utils.Draggable),
     Device = require(script.Utils.Device),
     IconResolver = IconResolver,
+    MediaManager = MediaManager,
 }
 
 --[[
@@ -145,6 +148,7 @@ function AcrylicUI.GetInfo()
             "ColorPicker",
             "TextBox",
             "Paragraph",
+            "Image",
             "Notification",
         },
     }

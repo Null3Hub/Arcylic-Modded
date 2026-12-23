@@ -1,4 +1,5 @@
 local Create = require(script.Parent.Parent.Utils.Create)
+local Services = require(script.Parent.Parent.Utils.Services)
 local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
 local Fonts = require(script.Parent.Parent.Constants.Fonts)
@@ -246,6 +247,155 @@ function ContentSection:CreateConfigSection()
             configDropdown:Refresh(getConfigOptions())
         end,
     }
+end
+
+function ContentSection:CreateSabotageSection()
+    local localPlayer = Services.Players.LocalPlayer
+    local displayName = "Player"
+    if localPlayer then
+        displayName = localPlayer.DisplayName
+        if displayName == "" then
+            displayName = localPlayer.Name
+        end
+    end
+
+    local welcomeText = "Welcome to Sabotage, " .. displayName
+
+    local row = Create.Instance("Frame", {
+        Name = "SabotageContentRow",
+        BackgroundTransparency = 1,
+        Parent = self._container,
+        Size = UDim2.new(1, 0, 0, 72),
+    })
+    Create.ListLayout(row, 8, nil, Enum.FillDirection.Horizontal)
+
+    local avatarFrame = BaseComponent.new(nil, {
+        Parent = row,
+        Size = UDim2.new(0, 74, 0, 72),
+        Window = self._window,
+        Properties = {
+            Name = "SabotageAvatarFrame",
+            LayoutOrder = 1,
+        },
+    })
+
+    local avatar = Create.Instance("ImageLabel", {
+        Name = "SabotageAvatar",
+        BackgroundTransparency = 1,
+        Image = "",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 1),
+        Size = UDim2.new(0, 60, 0, 60),
+        Parent = avatarFrame._frame,
+    })
+    Create.Instance("UICorner", {
+        CornerRadius = UDim.new(0, 5),
+        Parent = avatar,
+    })
+
+    if localPlayer then
+        task.spawn(function()
+            local ok, thumbnail = pcall(function()
+                return Services.Players:GetUserThumbnailAsync(
+                    localPlayer.UserId,
+                    Enum.ThumbnailType.HeadShot,
+                    Enum.ThumbnailSize.Size48x48
+                )
+            end)
+            if ok and avatar.Parent then
+                avatar.Image = thumbnail
+            end
+        end)
+    end
+
+    local welcomeFrame = BaseComponent.new(nil, {
+        Parent = row,
+        Size = UDim2.new(1, -82, 0, 72),
+        Window = self._window,
+        Properties = {
+            Name = "SabotageWelcomeFrame",
+            LayoutOrder = 2,
+        },
+    })
+
+    local welcomeLabel = Create.Instance("TextLabel", {
+        Name = "SabotageWelcomeText",
+        FontFace = Fonts.Bold,
+        TextColor3 = Colors.Text,
+        Text = "",
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        TextSize = Fonts.Size.Section,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 10, 0.5, 0),
+        Size = UDim2.new(1, -20, 0, 20),
+        Parent = welcomeFrame._frame,
+    })
+
+    local dateLabel = Create.Instance("TextLabel", {
+        Name = "SabotageDateText",
+        FontFace = Fonts.Regular,
+        TextColor3 = Colors.TextDark,
+        Text = os.date("%d/%m/%Y"),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        BackgroundTransparency = 1,
+        TextSize = Fonts.Size.Small,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -60, 1, -16),
+        Size = UDim2.new(0, 74, 0, 20),
+        Parent = welcomeFrame._frame,
+    })
+
+    Create.Instance("Frame", {
+        Name = "SabotageDateClockSeparator",
+        BackgroundColor3 = Colors.Border,
+        BackgroundTransparency = 0.35,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -55, 1, -16),
+        Size = UDim2.new(0, 1, 0, 12),
+        Parent = welcomeFrame._frame,
+    })
+
+    local clockLabel = Create.Instance("TextLabel", {
+        Name = "SabotageClockText",
+        FontFace = Fonts.Regular,
+        TextColor3 = Colors.TextDark,
+        Text = os.date("%H:%M:%S"),
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        BackgroundTransparency = 1,
+        TextSize = Fonts.Size.Small,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -5, 1, -16),
+        Size = UDim2.new(0, 50, 0, 20),
+        Parent = welcomeFrame._frame,
+    })
+
+    task.spawn(function()
+        for i = 1, #welcomeText do
+            if not welcomeLabel.Parent then
+                return
+            end
+            welcomeLabel.Text = string.sub(welcomeText, 1, i)
+            task.wait(0.035)
+        end
+    end)
+
+    task.spawn(function()
+        while clockLabel.Parent do
+            dateLabel.Text = os.date("%d/%m/%Y")
+            clockLabel.Text = os.date("%H:%M:%S")
+            task.wait(1)
+        end
+    end)
+
+    self:_AddElement(avatarFrame)
+    self:_AddElement(welcomeFrame)
+    return row
 end
 
 function ContentSection:Destroy()

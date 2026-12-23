@@ -1593,17 +1593,15 @@ function Image.new(parent: Instance, config)
     self._aspectRatio = aspectRatio
     self._radius = radius
 
+    local initialRatio = parseAspectRatio(self._aspectRatio)
+    local initialHeight = math.min(Sizes.Image.DefaultHeight, Sizes.Image.MaxHeight)
+
     self._wrapper = Create.Instance("Frame", {
         Name = "ImageWrapper",
-        Size = UDim2.new(1, 0, 0, Sizes.Image.DefaultHeight),
+        Size = UDim2.new(1, 0, 0, initialHeight),
         BackgroundTransparency = 1,
         ClipsDescendants = true,
         Parent = self._frame,
-    })
-
-    self._maxConstraint = Create.Instance("UISizeConstraint", {
-        MaxSize = Vector2.new(math.huge, Sizes.Image.MaxHeight),
-        Parent = self._wrapper,
     })
 
     self._imageLabel = Create.Instance("ImageLabel", {
@@ -1617,25 +1615,60 @@ function Image.new(parent: Instance, config)
     Create.Corner(self._imageLabel, self._radius)
 
     self._aspectConstraint = Create.Instance("UIAspectRatioConstraint", {
-        AspectRatio = parseAspectRatio(self._aspectRatio),
-        AspectType = Enum.AspectType.ScaleWithParentSize,
+        AspectRatio = initialRatio,
+        AspectType = Enum.AspectType.FitWithinMaxSize,
         DominantAxis = Enum.DominantAxis.Width,
         Parent = self._imageLabel,
     })
 
+    self:Connect(self._wrapper:GetPropertyChangedSignal("AbsoluteSize"), function()
+        self:_UpdateHeight()
+    end)
+
+    task.defer(function()
+        if self._wrapper and self._wrapper.Parent then
+            self:_UpdateHeight()
+        end
+    end)
+
     if source ~= "" then
-        local resolved = MediaManager:Image(source)
-        self._imageLabel.Image = resolved
+        self:_ApplySource(source)
     end
 
     return self
 end
 
+function Image:_UpdateHeight()
+    if not self._wrapper then
+        return
+    end
+    local width = self._wrapper.AbsoluteSize.X
+    if width <= 0 then
+        return
+    end
+    local ratio = parseAspectRatio(self._aspectRatio)
+    local targetHeight = math.clamp(math.floor(width / ratio), 1, Sizes.Image.MaxHeight)
+    self._wrapper.Size = UDim2.new(1, 0, 0, targetHeight)
+end
+
+function Image:_ApplySource(source: string)
+    if source:match("^https?://") then
+        self._imageLabel.Image = ""
+        task.spawn(function()
+            local resolved = MediaManager:Image(source)
+            if self._source == source and self._imageLabel and self._imageLabel.Parent then
+                self._imageLabel.Image = resolved
+            end
+        end)
+    else
+        self._imageLabel.Image = MediaManager:Image(source)
+    end
+end
+
 function Image:SetImage(source: string)
     self._source = source or ""
-    if source ~= "" then
-        local resolved = MediaManager:Image(source)
-        self._imageLabel.Image = resolved
+    if self._source ~= "" then
+        self:_ApplySource(self._source)
     else
         self._imageLabel.Image = ""
     end
@@ -1648,6 +1681,7 @@ end
 function Image:SetAspectRatio(ratio: (number | string)?)
     self._aspectRatio = ratio
     self._aspectConstraint.AspectRatio = parseAspectRatio(ratio)
+    self:_UpdateHeight()
 end
 
 function Image:SetRadius(radius: number?)
@@ -8073,11 +8107,25 @@ local function getExecutorEnv(): { [string]: any }?
     return nil
 end
 
+local function isHtmlResponse(body: string): boolean
+    if #body < 16 then
+        return false
+    end
+    local peek = body:sub(1, 15):lower()
+    return peek:find("<!doctype") ~= nil or peek:find("<html") ~= nil
+end
+
+local function isValidImageBody(body: any): boolean
+    return type(body) == "string" and #body >= 128 and not isHtmlResponse(body)
+end
+
 local function fetchUrl(url: string): string?
-    local httpGet = game["HttpGet"]
-    if type(httpGet) == "function" then
+    local okGet, httpGet = pcall(function()
+        return game["HttpGet"]
+    end)
+    if okGet and type(httpGet) == "function" then
         local ok, body = pcall(httpGet, game, url, true)
-        if ok and type(body) == "string" then
+        if ok and isValidImageBody(body) then
             return body
         end
     end
@@ -8099,11 +8147,9 @@ local function fetchUrl(url: string): string?
                 Headers = { ["User-Agent"] = "Roblox/WinInet" },
             })
             if ok then
-                if type(response) == "table" and type(response.Body) == "string" then
-                    return response.Body
-                end
-                if type(response) == "string" then
-                    return response
+                local body = if type(response) == "table" then response.Body else response
+                if isValidImageBody(body) then
+                    return body
                 end
             end
         end
@@ -8112,7 +8158,7 @@ local function fetchUrl(url: string): string?
     local ok, body = pcall(function()
         return HttpService:GetAsync(url, true)
     end)
-    if ok and type(body) == "string" then
+    if ok and isValidImageBody(body) then
         return body
     end
 
@@ -8136,14 +8182,6 @@ local function extractExtension(url: string): string
         ext = ext:lower()
     end
     return ext or "png"
-end
-
-local function isHtmlResponse(body: string): boolean
-    if #body < 16 then
-        return false
-    end
-    local peek = body:sub(1, 15):lower()
-    return peek:find("<!doctype") ~= nil or peek:find("<html") ~= nil
 end
 
 local function ensureCacheDir()
@@ -8194,8 +8232,21 @@ local function saveMap(map: { [string]: string })
     end
 end
 
+local function hashString(input: string): string
+    local h1 = 2166136261
+    local h2 = 33554467
+    for i = 1, #input do
+        local b = string.byte(input, i)
+        h1 = bit32.bxor(h1, b)
+        h1 = (h1 * 16777619) % 4294967296
+        h2 = bit32.bxor(h2, b)
+        h2 = (h2 * 2654435761) % 4294967296
+    end
+    return string.format("%08x%08x", h1, h2)
+end
+
 local function makeCacheKey(url: string): string
-    return tostring(#url) .. "_" .. url:sub(1, 40):gsub("[^%w]", "")
+    return tostring(#url) .. "_" .. hashString(url)
 end
 
 local function normalizeAssetId(value: any): string?
@@ -8294,19 +8345,26 @@ function MediaManager:Image(source: string): string
 end
 
 function MediaManager:ClearCache()
-    if not (isFolder and isFile and readFile) then
+    local delfile = safeGet("delfile")
+    if not (isFile and delfile) then
+        self._mapCache = nil
         return
+    end
+
+    local map = loadMap()
+    for _, fileName in pairs(map) do
+        if type(fileName) == "string" and fileName ~= "" then
+            local filePath = self._cacheFolder .. "/" .. fileName
+            if isFile(filePath) then
+                pcall(delfile, filePath)
+            end
+        end
     end
 
     self._mapCache = nil
     local mapPath = getMapPath()
     if isFile(mapPath) then
-        pcall(function()
-            local delfile = safeGet("delfile")
-            if delfile then
-                delfile(mapPath)
-            end
-        end)
+        pcall(delfile, mapPath)
     end
 end
 

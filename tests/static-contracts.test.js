@@ -365,3 +365,21 @@ for (const tweenPath of [
   assertIncludes(tweenPath, "Services.TweenService:Create(instance, tweenInfo, properties)");
   assertIncludes(tweenPath, "if not tween then");
 }
+
+{
+  const imagePath = "src/Components/Image.luau";
+  assertIncludes(imagePath, "function Image:_UpdateHeight()");
+  assertIncludes(imagePath, "Enum.AspectType.FitWithinMaxSize");
+  assertIncludes(imagePath, "function Image:_ApplySource(source: string)");
+  assertIncludes(imagePath, "task.spawn(function()");
+  assertIncludes(imagePath, "if self._source ~= \"\" then");
+}
+
+{
+  const mediaPath = "src/Utils/MediaManager.luau";
+  assertIncludes(mediaPath, "local function isValidImageBody(body: any): boolean");
+  assertIncludes(mediaPath, "local function hashString(input: string): string");
+  assertIncludes(mediaPath, "bit32.bxor");
+  assertIncludes(mediaPath, "local map = loadMap()");
+  assertIncludes(mediaPath, "pcall(delfile, filePath)");
+}

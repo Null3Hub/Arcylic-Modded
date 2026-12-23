@@ -346,6 +346,13 @@ local infoParagraph = themeSection:Paragraph({
     ) .. "\nComponents: " .. joinValues(libraryInfo.Components),
 })
 
+local previewImage = themeSection:Image({
+    Image = "rbxassetid://10709775704",
+    AspectRatio = "16:9",
+    Radius = 6,
+    ScaleType = Enum.ScaleType.Fit,
+})
+
 local runtimeTab = uiSection:CreateTab("Runtime API", "rbxassetid://10723356507")
 local runtimeSection = runtimeTab:CreateSection({
     Title = "Programmatic Methods",
@@ -376,6 +383,10 @@ runtimeSection:Button({
         end)
         infoParagraph:SetTitle("Runtime API Updated")
         infoParagraph:SetContent("Values were updated programmatically at " .. os.date("%X"))
+        previewImage:SetImage("rbxassetid://10734898355")
+        previewImage:SetAspectRatio("4:3")
+        previewImage:SetRadius(10)
+        previewImage:SetScaleType(Enum.ScaleType.Crop)
     end,
 })
 

@@ -128,6 +128,13 @@ export type ParagraphConfig = {
     Content: string?,
 }
 
+export type ImageConfig = {
+    Image: string?,
+    AspectRatio: (number | string)?,
+    Radius: number?,
+    ScaleType: Enum.ScaleType?,
+}
+
 export type Blockable = {
     Block: (self: Blockable, text: string?) -> (),
     Unblock: (self: Blockable) -> (),
