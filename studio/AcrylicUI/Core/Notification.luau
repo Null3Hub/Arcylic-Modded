@@ -429,11 +429,16 @@ end
 local function BuildCard(notification: Frame): (UIStroke, UIScale)
     Create.Corner(notification, Sizes.Corner.Medium)
 
-    local stroke = Create.Instance("UIStroke", {
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        Color = Colors.Border,
-        Thickness = NotificationSizes.StrokeThickness or 1,
-        Parent = notification,
+    local stroke =
+        Create.Stroke(notification, Colors.Border, 0, NotificationSizes.StrokeThickness or 1, {
+            BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+            LineJoinMode = Enum.LineJoinMode.Round,
+        })
+    Create.Shadow(notification, {
+        Transparency = 0.38,
+        BlurRadius = 14,
+        Offset = UDim2.fromOffset(0, 6),
+        ShowBehindParent = false,
     })
 
     local scale = Create.Instance("UIScale", {

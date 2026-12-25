@@ -8,6 +8,7 @@ local Services = require(script.Parent.Parent.Utils.Services)
 local Create = require(script.Parent.Parent.Utils.Create)
 local Tween = require(script.Parent.Parent.Utils.Tween)
 local Draggable = require(script.Parent.Parent.Utils.Draggable)
+local SmartAlign = require(script.Parent.Parent.Utils.SmartAlign)
 local Device = require(script.Parent.Parent.Utils.Device)
 local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
@@ -18,6 +19,8 @@ local Layers = require(script.Parent.Parent.Constants.Layers)
 
 local AcrylicBlur = require(script.Parent.AcrylicBlur)
 local Notification = require(script.Parent.Notification)
+local DynamicIsland = require(script.Parent.Parent.Components.DynamicIsland)
+local TrackerCard = require(script.Parent.Parent.Components.TrackerCard)
 local ConfigEncryption = require(script.Parent.Parent.Utils.ConfigEncryption)
 local RandomString = require(script.Parent.Parent.Utils.RandomString)
 
@@ -74,6 +77,12 @@ local deleteFile = safeGet("delfile")
 
 export type WindowConfig = {
     Title: string?,
+    WelcomeText: string?,
+    Subtitle: string?,
+    SearchPlaceholder: string?,
+    HelpText: string?,
+    OnHelp: (() -> ())?,
+    OnSettings: (() -> ())?,
     Logo: string?,
     Size: { Width: number, Height: number }?,
     ToggleKey: Enum.KeyCode?,
@@ -252,7 +261,14 @@ function Window.new(config: WindowConfig?)
     local resolvedSize, minSize, maxSize = ResolveWindowSizes(config.Size, clampToViewport)
 
     self._title = config.Title or WindowDefaults.Title or "AcrylicUI"
+    self._welcomeText = config.WelcomeText or "Welcome!"
+    self._subtitle = config.Subtitle
+    self._searchPlaceholder = config.SearchPlaceholder or "Search for components..."
+    self._helpText = config.HelpText
+    self._onHelp = config.OnHelp
+    self._onSettings = config.OnSettings
     self._logo = config.Logo or "rbxassetid://94586681223401"
+    self._clampToViewport = clampToViewport
     self._size = resolvedSize
     self._minSize = minSize
     self._maxSize = maxSize
@@ -268,6 +284,7 @@ function Window.new(config: WindowConfig?)
     self._connections = {}
     self._currentTab = nil
     self._originalHeight = self._size.Height
+    self._visAnimToken = 0
     self._autoSave = false
     self._autoSaveThreadRunning = false
     self._currentConfig = CONFIG_DEFAULT_NAME
@@ -370,49 +387,208 @@ function Window:_CreateGui()
     self._container = Create.Instance("Frame", {
         Name = "Container",
         BackgroundColor3 = Colors.Background,
-        BackgroundTransparency = 0.05,
+        BackgroundTransparency = 0.02,
         Position = UDim2.new(0.5, -self._size.Width / 2, 0.5, -self._size.Height / 2),
         BorderSizePixel = 0,
         Size = UDim2.new(0, self._size.Width, 0, self._size.Height),
         ClipsDescendants = false,
+        ZIndex = WindowLayers.Container or 1,
         Parent = self._screenGui,
     })
 
-    Create.Corner(self._container, Sizes.Corner.Medium)
-    Create.Stroke(self._container)
+    Create.Corner(self._container, Sizes.Corner.Window)
+    self._containerScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = self._container,
+    })
+    self._containerStroke = Create.Stroke(self._container, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Gradient(self._containerStroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+        Rotation = 90,
+    })
 
-    -- Title
-    self._titleLabel = Create.Instance("TextLabel", {
-        Name = "Title",
-        FontFace = Fonts.Regular,
-        TextColor3 = Colors.Text,
-        Text = self._title,
+    -- Window drop shadow
+    self._shadow = Create.Instance("ImageLabel", {
+        Name = "DropShadow",
+        AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, WindowChromeSizes.TitleX or 10, 0, WindowChromeSizes.TitleY or 10),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextSize = Fonts.Size.Title,
+        Position = UDim2.new(0.5, 0, 0.5, WindowChromeSizes.ShadowOffsetY or 2),
         Size = UDim2.new(
-            0,
-            WindowChromeSizes.TitleWidth or 150,
-            0,
-            WindowChromeSizes.TitleHeight or 25
+            1,
+            WindowChromeSizes.ShadowSpread or 47,
+            1,
+            WindowChromeSizes.ShadowSpread or 47
         ),
-        ZIndex = 1,
+        ZIndex = WindowLayers.Shadow or 0,
+        Image = WindowIcons.Shadow or "rbxassetid://6014261993",
+        ImageColor3 = Color3.new(0, 0, 0),
+        ImageTransparency = 0.55,
+        ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(49, 49, 450, 450),
         Parent = self._container,
     })
 
-    -- Topbar drag area (covers full topbar minus the controls frame).
+    -- Top-left user avatar + welcome text block
+    local localPlayer = Services.Players.LocalPlayer
+    local resolvedSubtitle = self._subtitle or (localPlayer and localPlayer.Name) or self._title
+
+    local avatarHolder = Create.Instance("Frame", {
+        Name = "HeaderAvatarFrame",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.05,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 14, 0, 10),
+        Size = UDim2.new(0, 36, 0, 36),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 1,
+        Parent = self._container,
+    })
+    Create.Corner(avatarHolder, Sizes.Corner.Full)
+    Create.Stroke(avatarHolder, Colors.Border, 0.1, 1.5)
+
+    self._logoIcon = Create.Instance("ImageLabel", {
+        Name = "HeaderAvatar",
+        BackgroundTransparency = 1,
+        Image = "",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.new(1, -2, 1, -2),
+        ScaleType = Enum.ScaleType.Crop,
+        ZIndex = (WindowLayers.TopBarControls or 6) + 2,
+        Parent = avatarHolder,
+    })
+    Create.Corner(self._logoIcon, Sizes.Corner.Full)
+    Create.ApplyIcon(self._logoIcon, self._logo)
+
+    if localPlayer then
+        task.spawn(function()
+            local ok, thumbnail = pcall(function()
+                return Services.Players:GetUserThumbnailAsync(
+                    localPlayer.UserId,
+                    Enum.ThumbnailType.HeadShot,
+                    Enum.ThumbnailSize.Size48x48
+                )
+            end)
+            if ok and thumbnail ~= "" and self._logoIcon and self._logoIcon.Parent then
+                self._logoIcon.Image = thumbnail
+            end
+        end)
+    end
+
+    self._welcomeLabel = Create.Instance("TextLabel", {
+        Name = "WelcomeLabel",
+        FontFace = Fonts.Bold,
+        TextColor3 = Colors.Text,
+        Text = self._welcomeText,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 58, 0, 10),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        TextSize = 14,
+        Size = UDim2.new(0, 110, 0, 18),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 1,
+        Parent = self._container,
+    })
+
+    self._titleLabel = Create.Instance("TextLabel", {
+        Name = "SubtitleLabel",
+        FontFace = Fonts.Light,
+        TextColor3 = Colors.TextDark,
+        Text = resolvedSubtitle,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 58, 0, 29),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        TextSize = 11,
+        Size = UDim2.new(0, 110, 0, 15),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 1,
+        Parent = self._container,
+    })
+
+    -- Topbar pill search bar
+    local searchFrame = Create.Instance("Frame", {
+        Name = "HeaderSearchFrame",
+        Active = true,
+        BackgroundColor3 = Colors.Canvas or Colors.Secondary,
+        BackgroundTransparency = 0.06,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 174, 0, 13),
+        Size = UDim2.new(0, 250, 0, 30),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 1,
+        Parent = self._container,
+    })
+    Create.Corner(searchFrame, Sizes.Corner.Full)
+    local searchStroke = Create.Stroke(searchFrame, Colors.Border, 0.2, 1)
+    Create.Shadow(searchFrame, {
+        Transparency = 0.52,
+        BlurRadius = 8,
+        Offset = UDim2.fromOffset(0, 2),
+        ShowBehindParent = false,
+    })
+
+    local searchIcon = Create.Instance("ImageLabel", {
+        Name = "SearchIcon",
+        BackgroundTransparency = 1,
+        ImageColor3 = Colors.TextDark,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 11, 0.5, 0),
+        Size = UDim2.new(0, 14, 0, 14),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 2,
+        Parent = searchFrame,
+    })
+    Create.ApplyIcon(searchIcon, WindowIcons.Search)
+
+    self._searchBox = Create.Instance("TextBox", {
+        Name = "HeaderSearchInput",
+        FontFace = Fonts.Light,
+        TextColor3 = Colors.Text,
+        PlaceholderText = self._searchPlaceholder,
+        PlaceholderColor3 = Colors.TextDark,
+        Text = "",
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        ClearTextOnFocus = false,
+        BackgroundTransparency = 1,
+        TextSize = 12,
+        Position = UDim2.new(0, 32, 0, 0),
+        Size = UDim2.new(1, -40, 1, 0),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 2,
+        Parent = searchFrame,
+    })
+
+    table.insert(
+        self._connections,
+        self._searchBox.Focused:Connect(function()
+            Tween.Create(searchStroke, { Color = Colors.Accent, Transparency = 0 }, "Fast")
+            Tween.Create(searchIcon, { ImageColor3 = Colors.Text }, "Fast")
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        self._searchBox.FocusLost:Connect(function()
+            Tween.Create(searchStroke, { Color = Colors.Border, Transparency = 0.2 }, "Fast")
+            Tween.Create(searchIcon, { ImageColor3 = Colors.TextDark }, "Fast")
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        self._searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+            self:_ApplySearchFilter(self._searchBox.Text)
+        end)
+    )
+
+    -- Topbar drag area (covers full topbar behind interactive controls).
     self._topBarDragArea = Create.Instance("Frame", {
         Name = "TopBarDragArea",
+        Active = true,
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Position = UDim2.new(0, 0, 0, 0),
-        Size = UDim2.new(
-            1,
-            -(WindowChromeSizes.TopBarControlsWidth or 80),
-            0,
-            WindowChromeSizes.HeaderHeight or 45
-        ),
+        Size = UDim2.new(1, -110, 0, WindowChromeSizes.HeaderHeight or 56),
         ZIndex = WindowLayers.TopBarDragArea or 5,
         Parent = self._container,
     })
@@ -421,9 +597,17 @@ function Window:_CreateGui()
     -- Controls are created after content so resize stays above scroll layers.
     self:_CreateWindowControls()
 
-    -- Make draggable
-    self._dragConnection = Draggable.Enable(self._container, self._topBarDragArea)
-    self._bottomDragConnection = Draggable.Enable(self._container, self._bottomDragArea)
+    -- Make draggable with smart alignment snap guides
+    self._dragConnection = Draggable.Enable(self._container, self._topBarDragArea, {
+        SmartAlign = true,
+        AlignOptions = {
+            SnapThreshold = 13,
+            EdgeMargin = 16,
+            TopMargin = 66,
+            BottomMargin = 16,
+            UseQuarters = true,
+        },
+    })
 
     -- Acrylic blur effect. Some executors block 3D/effect properties; keep UI alive without blur.
     local blurOk, blur = pcall(AcrylicBlur.new, self._container)
@@ -436,6 +620,66 @@ function Window:_CreateGui()
 
     -- Notification container
     Notification.CreateContainer(self._screenGui)
+
+    if type(Colors.OnThemeChanged) == "function" then
+        self._themeConnection = Colors:OnThemeChanged(function()
+            if self._destroyed then
+                return
+            end
+            if self._container and self._container.Parent then
+                self._container.BackgroundColor3 = Colors.Background
+            end
+            if self._containerStroke and self._containerStroke.Parent then
+                self._containerStroke.Color = Colors.Border
+            end
+            if self._contentCanvas and self._contentCanvas.Parent then
+                self._contentCanvas.BackgroundColor3 = Colors.Canvas or Colors.Secondary
+            end
+            if self._canvasStroke and self._canvasStroke.Parent then
+                self._canvasStroke.Color = Colors.Border
+            end
+            if self._welcomeLabel and self._welcomeLabel.Parent then
+                self._welcomeLabel.TextColor3 = Colors.Text
+            end
+            if self._titleLabel and self._titleLabel.Parent then
+                self._titleLabel.TextColor3 = Colors.TextDark
+            end
+            for _, guide in ipairs({ self._topDockGuide, self._leftDockGuide, self._rightDockGuide }) do
+                if guide and guide.Parent then
+                    guide.BackgroundColor3 = Colors.Accent
+                end
+            end
+        end)
+    end
+end
+
+function Window:_ApplyTopbarIconHover(icon: ImageLabel, hoverColor: Color3?, trigger: GuiObject?)
+    local normalColor = icon.ImageColor3
+    local normalSize = icon.Size
+    local hoverTrigger = trigger or icon
+    local hoverSize = UDim2.new(
+        normalSize.X.Scale,
+        normalSize.X.Offset + 2,
+        normalSize.Y.Scale,
+        normalSize.Y.Offset + 2
+    )
+
+    table.insert(
+        self._connections,
+        hoverTrigger.MouseEnter:Connect(function()
+            Tween.Create(
+                icon,
+                { ImageColor3 = hoverColor or Colors.Text, Size = hoverSize },
+                "Fast"
+            )
+        end)
+    )
+    table.insert(
+        self._connections,
+        hoverTrigger.MouseLeave:Connect(function()
+            Tween.Create(icon, { ImageColor3 = normalColor, Size = normalSize }, "Fast")
+        end)
+    )
 end
 
 function Window:_CreateWindowControls()
@@ -448,51 +692,34 @@ function Window:_CreateWindowControls()
         Position = UDim2.new(1, 0, 0, 0),
         Size = UDim2.new(
             0,
-            WindowChromeSizes.TopBarControlsWidth or 80,
+            WindowChromeSizes.TopBarControlsWidth or 120,
             0,
-            WindowChromeSizes.HeaderHeight or 45
+            WindowChromeSizes.HeaderHeight or 56
         ),
         ZIndex = WindowLayers.TopBarControls or 6,
         Parent = self._container,
     })
 
-    local controlButtonWidth = WindowChromeSizes.ControlFrameButtonWidth or 31
-    local controlFrameGap = WindowChromeSizes.ControlFrameGap or 1
-    local controlFrameRightInset = WindowChromeSizes.ControlFrameRightInset or 5
-    local controlFrameHeight = WindowChromeSizes.ControlFrameHeight or 31
-    local controlFrameTop = WindowChromeSizes.ControlFrameTop or 7
-    local controlFrameAvatarGap = WindowChromeSizes.ControlFrameAvatarGap or 4
-    local controlFrameSeparatorWidth = WindowChromeSizes.ControlFrameSeparatorWidth or 1
-    local controlFrameSeparatorHeight = WindowChromeSizes.ControlFrameSeparatorHeight or 20
+    local controlButtonWidth = WindowChromeSizes.ControlFrameButtonWidth or 28
+    local controlFrameGap = WindowChromeSizes.ControlFrameGap or 4
+    local controlFrameRightInset = WindowChromeSizes.ControlFrameRightInset or 14
+    local controlFrameHeight = WindowChromeSizes.ControlFrameHeight or 28
+    local controlFrameTop = WindowChromeSizes.ControlFrameTop or 14
 
     local function createControlFrame(name: string, rightOffset: number): Frame
         local controlFrame = Create.Instance("Frame", {
             Name = name,
-            BackgroundColor3 = Color3.fromRGB(163, 162, 165),
+            BackgroundColor3 = Colors.Secondary,
             BackgroundTransparency = 1,
-            BorderColor3 = Color3.fromRGB(27, 42, 53),
             BorderSizePixel = 0,
             ClipsDescendants = true,
             AnchorPoint = Vector2.new(1, 0),
             Position = UDim2.new(1, -rightOffset, 0, controlFrameTop),
             Size = UDim2.new(0, controlButtonWidth, 0, controlFrameHeight),
-            ZIndex = WindowLayers.TopBarControls or 6,
+            ZIndex = (WindowLayers.TopBarControls or 6) + 1,
             Parent = self._topBarControls,
         })
-        Create.Instance("UICorner", {
-            CornerRadius = UDim.new(0, 5),
-            Parent = controlFrame,
-        })
-        Create.Instance("UIStroke", {
-            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-            BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-            Color = Colors.Border,
-            LineJoinMode = Enum.LineJoinMode.Round,
-            StrokeSizingMode = Enum.StrokeSizingMode.FixedSize,
-            Thickness = 1,
-            Transparency = 0,
-            Parent = controlFrame,
-        })
+        Create.Corner(controlFrame, Sizes.Corner.Full)
 
         return controlFrame
     end
@@ -502,58 +729,56 @@ function Window:_CreateWindowControls()
         "MinimizeControlFrame",
         controlFrameRightInset + controlButtonWidth + controlFrameGap
     )
-    local separatorRightOffset = controlFrameRightInset
-        + controlButtonWidth
-        + controlFrameGap
-        + controlButtonWidth
-        + controlFrameAvatarGap
-    local avatarControlFrame = createControlFrame(
-        "AvatarControlFrame",
-        separatorRightOffset + controlFrameSeparatorWidth + controlFrameAvatarGap
+    local settingsControlFrame = createControlFrame(
+        "SettingsControlFrame",
+        controlFrameRightInset + (controlButtonWidth + controlFrameGap) * 2
     )
 
-    Create.Instance("Frame", {
-        Name = "AvatarSeparator",
-        BackgroundColor3 = Colors.Border,
-        BackgroundTransparency = 0.35,
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -separatorRightOffset, 0, controlFrameTop + controlFrameHeight / 2),
-        Size = UDim2.new(0, controlFrameSeparatorWidth, 0, controlFrameSeparatorHeight),
-        ZIndex = WindowLayers.TopBarControls or 6,
-        Parent = self._topBarControls,
-    })
-
-    local avatar = Create.Instance("ImageLabel", {
-        Name = "Avatar",
+    -- Settings icon button (matches top-right gear icon in reference)
+    local settingsBtn = Create.Instance("ImageLabel", {
+        Name = "SettingsIcon",
+        ImageColor3 = Colors.TextDark,
         BackgroundTransparency = 1,
-        Image = "",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 1),
-        Size = UDim2.new(0, 23, 0, 23),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.new(0, 17, 0, 17),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
-        Parent = avatarControlFrame,
+        Parent = settingsControlFrame,
     })
-    Create.Instance("UICorner", {
-        CornerRadius = UDim.new(0, 5),
-        Parent = avatar,
+    Create.ApplyIcon(settingsBtn, WindowIcons.Settings)
+
+    local settingsClick = Create.Instance("TextButton", {
+        Name = "ClickArea",
+        Text = CommonDefaults.EmptyText or "",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 1, 0),
+        ZIndex = (WindowLayers.TopBarControls or 6) + 2,
+        Parent = settingsControlFrame,
     })
 
-    local localPlayer = Services.Players.LocalPlayer
-    if localPlayer then
-        task.spawn(function()
-            local ok, thumbnail = pcall(function()
-                return Services.Players:GetUserThumbnailAsync(
-                    localPlayer.UserId,
-                    Enum.ThumbnailType.HeadShot,
-                    Enum.ThumbnailSize.Size48x48
-                )
-            end)
-            if ok and avatar.Parent then
-                avatar.Image = thumbnail
-            end
-        end)
-    end
+    settingsClick.MouseButton1Click:Connect(function()
+        if type(self._onSettings) == "function" then
+            self._onSettings()
+        elseif type(self._onHelp) == "function" then
+            self._onHelp()
+        else
+            self:Notify({
+                Title = "Settings",
+                Description = "Press " .. self._toggleKey.Name .. " to toggle the window.",
+                Duration = 2,
+            })
+        end
+    end)
+
+    settingsClick.MouseEnter:Connect(function()
+        Tween.Create(settingsBtn, { ImageColor3 = Colors.Text }, "Fast")
+        Tween.Create(settingsControlFrame, { BackgroundTransparency = 0.55 }, "Fast")
+    end)
+
+    settingsClick.MouseLeave:Connect(function()
+        Tween.Create(settingsBtn, { ImageColor3 = Colors.TextDark }, "Fast")
+        Tween.Create(settingsControlFrame, { BackgroundTransparency = 1 }, "Fast")
+    end)
 
     -- Minimize button
     local minimizeBtn = Create.Instance("ImageLabel", {
@@ -658,55 +883,75 @@ function Window:_CreateWindowControls()
     })
     Create.ApplyIcon(self._resizeBtn, nil, WindowIcons.Resize)
 
-    -- Bottom drag handle
-    self._bottomDragArea = Create.Instance("TextButton", {
-        Name = "BottomDragArea",
-        Active = true,
-        Text = CommonDefaults.EmptyText or "",
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 1, 0),
-        Size = UDim2.new(
-            0,
-            WindowChromeSizes.BottomDragWidth or 140,
-            0,
-            WindowChromeSizes.BottomDragHeight or 18
-        ),
-        BorderSizePixel = 0,
-        ZIndex = WindowLayers.BottomDragArea or 1000,
-        Parent = self._container,
-    })
+    local function createDockGuide(
+        name: string,
+        anchor: Vector2,
+        pos: UDim2,
+        width: number,
+        height: number
+    ): Frame
+        local guide = Create.Instance("Frame", {
+            Name = name,
+            BackgroundColor3 = Colors.Accent,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            AnchorPoint = anchor,
+            Position = pos,
+            Size = UDim2.fromOffset(width, height),
+            Visible = false,
+            ZIndex = WindowLayers.DockGuide or 1002,
+            Parent = self._container,
+        })
+        Create.Corner(guide, Sizes.Corner.Full or 100)
+        return guide
+    end
 
-    self._bottomDragBar = Create.Instance("Frame", {
-        Name = "BottomDragBar",
-        BackgroundColor3 = Colors.ResizeHandle,
-        AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, WindowChromeSizes.BottomDragBarTop or 4.5),
-        Size = UDim2.new(
-            0,
-            WindowChromeSizes.BottomDragBarWidth or 90,
-            0,
-            WindowChromeSizes.BottomDragBarHeight or 4
-        ),
-        BorderSizePixel = 0,
-        ZIndex = WindowLayers.BottomDragBar or 1001,
-        Parent = self._bottomDragArea,
-    })
+    local guideOffset = WindowChromeSizes.DockGuideOffset or 5
+    local topGuideW = WindowChromeSizes.DockGuideWidth or 124
+    local topGuideH = WindowChromeSizes.DockGuideHeight or 3
+    local sideGuideW = WindowChromeSizes.SideDockGuideWidth or 3
+    local sideGuideH = WindowChromeSizes.SideDockGuideHeight or 124
 
-    Create.Corner(self._bottomDragBar, Sizes.Corner.Full)
+    self._topDockGuide = createDockGuide(
+        "TopMagneticGuide",
+        Vector2.new(0.5, 1),
+        UDim2.new(0.5, 0, 0, -guideOffset),
+        topGuideW,
+        topGuideH
+    )
+    self._leftDockGuide = createDockGuide(
+        "LeftMagneticGuide",
+        Vector2.new(1, 0.5),
+        UDim2.new(0, -guideOffset, 0.5, 0),
+        sideGuideW,
+        sideGuideH
+    )
+    self._rightDockGuide = createDockGuide(
+        "RightMagneticGuide",
+        Vector2.new(0, 0.5),
+        UDim2.new(1, guideOffset, 0.5, 0),
+        sideGuideW,
+        sideGuideH
+    )
 
     self:_SetupResize()
-    self:_SetupBottomDragHandle()
 end
 
 function Window:_CreateContentArea()
-    -- Header separator
+    local headerHeight = WindowChromeSizes.HeaderHeight or 56
+    local sidebarWidth = WindowChromeSizes.SidebarWidth or 74
+    local canvasMarginRight = WindowChromeSizes.CanvasMarginRight or 14
+    local canvasMarginBottom = WindowChromeSizes.CanvasMarginBottom or 14
+
+    -- Kept hidden for minimize state API compatibility without adding a seam line.
     self._headerSeparator = Create.Instance("Frame", {
         Name = "HeaderSeparator",
         BackgroundColor3 = Colors.Border,
-        Position = UDim2.new(0, 0, 0, WindowChromeSizes.HeaderHeight or 45),
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 0, 0, headerHeight),
         BorderSizePixel = 0,
         Size = UDim2.new(1, 0, 0, 1),
+        Visible = false,
         Parent = self._container,
     })
 
@@ -714,54 +959,76 @@ function Window:_CreateContentArea()
     self._mainContent = Create.Instance("Frame", {
         Name = "MainContent",
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 0, 0, WindowChromeSizes.ContentTop or 46),
-        Size = UDim2.new(1, 0, 1, -(WindowChromeSizes.ContentTop or 46)),
+        Position = UDim2.new(0, 0, 0, headerHeight),
+        Size = UDim2.new(1, 0, 1, -headerHeight),
         ClipsDescendants = true,
         Parent = self._container,
     })
 
-    -- Sections sidebar
+    -- Left vertical icon-rail sidebar (centered icon stack)
     self._sectionsContainer = Create.Instance("ScrollingFrame", {
         Name = "Sections",
         ScrollBarThickness = 0,
+        ScrollBarImageTransparency = 1,
         BackgroundTransparency = 1,
         Position = UDim2.new(0, 0, 0, 0),
-        Size = UDim2.new(0, WindowChromeSizes.SidebarWidth or 165, 1, 0),
+        Size = UDim2.new(0, sidebarWidth, 1, -canvasMarginBottom),
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollingDirection = Enum.ScrollingDirection.Y,
         Parent = self._mainContent,
     })
 
-    Create.ListLayout(self._sectionsContainer, 0)
-    Create.Padding(self._sectionsContainer, 5, 5, 5, 5)
+    local railLayout = Create.ListLayout(self._sectionsContainer, 6)
+    railLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    Create.Padding(self._sectionsContainer, 6, 8, 0, 0)
 
-    -- Separator
-    Create.Instance("Frame", {
-        Name = "Separator",
-        BackgroundColor3 = Colors.Border,
-        Position = UDim2.new(0, WindowChromeSizes.SidebarWidth or 165, 0, 0),
+    -- Inset rounded content canvas (offset Y=2 keeps top border unclipped inside MainContent)
+    self._contentCanvas = Create.Instance("Frame", {
+        Name = "ContentCanvas",
+        BackgroundColor3 = Colors.Canvas or Colors.Secondary,
+        BackgroundTransparency = 0.03,
         BorderSizePixel = 0,
-        Size = UDim2.new(0, 1, 1, 0),
+        Position = UDim2.new(0, sidebarWidth, 0, 2),
+        Size = UDim2.new(1, -(sidebarWidth + canvasMarginRight), 1, -(canvasMarginBottom + 2)),
+        ClipsDescendants = true,
+        ZIndex = 1,
         Parent = self._mainContent,
     })
+    Create.Corner(self._contentCanvas, WindowChromeSizes.CanvasCorner or 14)
+    self._canvasStroke = Create.Stroke(self._contentCanvas, Colors.Border, 0.2, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Gradient(self._canvasStroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 190, 190)),
+        Rotation = 90,
+    })
+    Create.Shadow(self._contentCanvas, {
+        Transparency = 0.42,
+        BlurRadius = 12,
+        Offset = UDim2.fromOffset(0, 4),
+        ShowBehindParent = false,
+    })
 
-    -- Content area
+    -- Content area inside the inset canvas (inset vertically so curved corners never cut top sections)
     self._contentContainer = Create.Instance("ScrollingFrame", {
         Name = "Content",
-        ScrollBarThickness = WindowChromeSizes.ContentScrollbarThickness or 3,
+        ScrollBarThickness = 0,
         ScrollBarImageColor3 = Colors.Scrollbar,
+        ScrollBarImageTransparency = 1,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, WindowChromeSizes.ContentLeft or 166, 0, 0),
-        Size = UDim2.new(1, -(WindowChromeSizes.ContentLeft or 166), 1, 0),
+        Position = UDim2.new(0, 0, 0, 4),
+        Size = UDim2.new(1, 0, 1, -8),
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollingDirection = Enum.ScrollingDirection.Y,
-        Parent = self._mainContent,
+        ZIndex = 1,
+        Parent = self._contentCanvas,
     })
 
-    Create.ListLayout(self._contentContainer, 8)
-    Create.Padding(self._contentContainer, 10, 10, 15, 15)
+    Create.ListLayout(self._contentContainer, 12)
+    Create.Padding(self._contentContainer, 10, 12, 18, 18)
 
     self._popupLayer = Create.Instance("Frame", {
         Name = "PopupLayer",
@@ -802,15 +1069,45 @@ function Window:_SetupResize()
                 input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch
             then
+                local _, liveMinSize, liveMaxSize = ResolveWindowSizes(nil, self._clampToViewport)
+                self._minSize = liveMinSize
+                self._maxSize = liveMaxSize
+
                 resizing = true
                 startSize = self._container.AbsoluteSize
                 startInput = Services.UserInputService:GetMouseLocation()
                 lastPos = startInput
                 self._originalHeight = startSize.Y
 
+                local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+                local resizeInput = input
                 local renderConn
+                local endConn
+
+                local function stopResize()
+                    resizing = false
+                    if renderConn then
+                        renderConn:Disconnect()
+                        renderConn = nil
+                    end
+                    if endConn then
+                        endConn:Disconnect()
+                        endConn = nil
+                    end
+                    Tween.Create(self._resizeBtn, { ImageColor3 = Colors.ResizeHandle }, "Fast")
+                end
+
                 renderConn = Services.RunService.RenderStepped:Connect(function()
                     if not resizing then
+                        return
+                    end
+                    if
+                        isMouse
+                        and not Services.UserInputService:IsMouseButtonPressed(
+                            Enum.UserInputType.MouseButton1
+                        )
+                    then
+                        stopResize()
                         return
                     end
                     local currentPos = Services.UserInputService:GetMouseLocation()
@@ -833,14 +1130,9 @@ function Window:_SetupResize()
                 end)
                 table.insert(self._connections, renderConn)
 
-                local resizeInput = input
-                local endConn
                 endConn = Services.UserInputService.InputEnded:Connect(function(endInput)
                     if endInput == resizeInput then
-                        resizing = false
-                        renderConn:Disconnect()
-                        Tween.Create(self._resizeBtn, { ImageColor3 = Colors.ResizeHandle }, "Fast")
-                        endConn:Disconnect()
+                        stopResize()
                     end
                 end)
                 table.insert(self._connections, endConn)
@@ -849,95 +1141,153 @@ function Window:_SetupResize()
     )
 end
 
-function Window:_SetupBottomDragHandle()
-    local hovering = false
-    local holding = false
+function Window:SetMagneticGuide(edge: ("Top" | "Left" | "Right")?, captured: boolean?)
+    local topNormalW = WindowChromeSizes.DockGuideWidth or 124
+    local topCapturedW = WindowChromeSizes.DockGuideCapturedWidth or 172
+    local topH = WindowChromeSizes.DockGuideHeight or 3
 
-    local function update()
-        local color = (hovering or holding) and Colors.Text or Colors.ResizeHandle
-        local height = holding and (WindowChromeSizes.BottomDragBarHoldingHeight or 5.5)
-            or (WindowChromeSizes.BottomDragBarHeight or 4)
+    local sideW = WindowChromeSizes.SideDockGuideWidth or 3
+    local sideNormalH = WindowChromeSizes.SideDockGuideHeight or 124
+    local sideCapturedH = WindowChromeSizes.SideDockGuideCapturedHeight or 172
 
-        Tween.Create(self._bottomDragBar, {
-            BackgroundColor3 = color,
-            Size = UDim2.new(0, WindowChromeSizes.BottomDragBarWidth or 90, 0, height),
-        }, "Fast")
+    local targetAlpha = if captured then 0.08 else 0.52
+
+    local function applyGuide(guide: Frame?, active: boolean, activeSize: UDim2, idleSize: UDim2)
+        if not guide or not guide.Parent then
+            return
+        end
+        if active then
+            guide.Visible = true
+            guide.BackgroundColor3 = Colors.Accent
+            Tween.Create(guide, {
+                BackgroundTransparency = targetAlpha,
+                Size = activeSize,
+            }, "Fast")
+        else
+            Tween.Create(guide, {
+                BackgroundTransparency = 1,
+                Size = idleSize,
+            }, "Fast")
+            task.delay(0.16, function()
+                if guide and guide.Parent and guide.BackgroundTransparency >= 0.95 then
+                    guide.Visible = false
+                end
+            end)
+        end
     end
 
-    table.insert(
-        self._connections,
-        self._bottomDragArea.MouseEnter:Connect(function()
-            hovering = true
-            update()
-        end)
+    applyGuide(
+        self._topDockGuide,
+        edge == "Top",
+        UDim2.fromOffset(if captured then topCapturedW else topNormalW, topH),
+        UDim2.fromOffset(topNormalW, topH)
     )
-
-    table.insert(
-        self._connections,
-        self._bottomDragArea.MouseLeave:Connect(function()
-            hovering = false
-            update()
-        end)
+    applyGuide(
+        self._leftDockGuide,
+        edge == "Left",
+        UDim2.fromOffset(sideW, if captured then sideCapturedH else sideNormalH),
+        UDim2.fromOffset(sideW, sideNormalH)
     )
-
-    table.insert(
-        self._connections,
-        self._bottomDragArea.InputBegan:Connect(function(input)
-            if
-                input.UserInputType == Enum.UserInputType.MouseButton1
-                or input.UserInputType == Enum.UserInputType.Touch
-            then
-                holding = true
-                update()
-
-                local holdInput = input
-                local connection
-                connection = Services.UserInputService.InputEnded:Connect(function(endInput)
-                    if endInput == holdInput then
-                        holding = false
-                        update()
-                        connection:Disconnect()
-                    end
-                end)
-
-                table.insert(self._connections, connection)
-            end
-        end)
+    applyGuide(
+        self._rightDockGuide,
+        edge == "Right",
+        UDim2.fromOffset(sideW, if captured then sideCapturedH else sideNormalH),
+        UDim2.fromOffset(sideW, sideNormalH)
     )
 end
 
-function Window:_ToggleMinimize()
-    self._minimized = not self._minimized
-    self._minimizedChangedEvent:Fire(self._minimized)
-
-    if self._minimized then
-        Tween.Create(self._mainContent, { Size = UDim2.new(1, 0, 0, 0) }, "Slow")
-        Tween.Create(self._container, {
-            Size = UDim2.new(
-                0,
-                self._container.AbsoluteSize.X,
-                0,
-                WindowChromeSizes.HeaderHeight or 45
-            ),
-        }, "Slow")
-        self._headerSeparator.Visible = false
-        self._resizeBtn.Visible = false
-        self._bottomDragArea.Visible = false
-    else
-        Tween.Create(self._container, {
-            Size = UDim2.new(0, self._container.AbsoluteSize.X, 0, self._originalHeight),
-        }, "Slow")
-        self._headerSeparator.Visible = true
-        task.delay(WindowDefaults.MinimizeRestoreDelay or 0.1, function()
-            Tween.Create(
-                self._mainContent,
-                { Size = UDim2.new(1, 0, 1, -(WindowChromeSizes.ContentTop or 46)) },
-                "Normal"
-            )
-        end)
-        self._resizeBtn.Visible = true
-        self._bottomDragArea.Visible = true
+function Window:_SetOpenState(shouldShow: boolean)
+    if self._destroyed or not self._container or not self._container.Parent then
+        return
     end
+
+    self._visAnimToken += 1
+    local token = self._visAnimToken
+    local isClosing = not shouldShow
+
+    self._visible = shouldShow
+    self._minimized = isClosing
+    if self._minimizedChangedEvent then
+        self._minimizedChangedEvent:Fire(self._minimized)
+    end
+
+    if self._acrylicBlur then
+        self._acrylicBlur:SetEnabled(shouldShow)
+    end
+
+    if self._mobileToggle then
+        self._mobileToggle.Visible = isClosing
+    end
+
+    if isClosing then
+        if self._containerScale then
+            Tween.Create(
+                self._containerScale,
+                { Scale = 0.88 },
+                "Fast",
+                Enum.EasingStyle.Quart,
+                Enum.EasingDirection.Out
+            )
+        end
+        if self._shadow then
+            Tween.Create(self._shadow, { ImageTransparency = 1 }, "Fast")
+        end
+        Tween.Create(
+            self._container,
+            { BackgroundTransparency = 1 },
+            "Fast",
+            Enum.EasingStyle.Quart,
+            Enum.EasingDirection.Out
+        )
+
+        task.delay(0.16, function()
+            if not self._destroyed and self._visAnimToken == token and not self._visible then
+                if self._container and self._container.Parent then
+                    self._container.Visible = false
+                    self._container.BackgroundTransparency = 0.02
+                end
+                if self._containerScale then
+                    self._containerScale.Scale = 1
+                end
+                if self._shadow then
+                    self._shadow.ImageTransparency = 0.55
+                end
+            end
+        end)
+    else
+        self._container.Visible = true
+        self._container.BackgroundTransparency = 0.25
+        if self._containerScale then
+            self._containerScale.Scale = 0.9
+        end
+        if self._shadow then
+            self._shadow.ImageTransparency = 1
+        end
+
+        Tween.Create(
+            self._container,
+            { BackgroundTransparency = 0.02 },
+            "Normal",
+            Enum.EasingStyle.Exponential,
+            Enum.EasingDirection.Out
+        )
+        if self._containerScale then
+            Tween.Create(
+                self._containerScale,
+                { Scale = 1 },
+                "Normal",
+                Enum.EasingStyle.Back,
+                Enum.EasingDirection.Out
+            )
+        end
+        if self._shadow then
+            Tween.Create(self._shadow, { ImageTransparency = 0.55 }, "Normal")
+        end
+    end
+end
+
+function Window:_ToggleMinimize()
+    self:_SetOpenState(false)
 end
 
 function Window:_SetupKeybinds()
@@ -1052,16 +1402,7 @@ end
     Toggles window visibility
 ]]
 function Window:Toggle()
-    self._visible = not self._visible
-    self._container.Visible = self._visible
-
-    if self._acrylicBlur then
-        self._acrylicBlur:SetEnabled(self._visible)
-    end
-
-    if self._mobileToggle then
-        self._mobileToggle.Visible = not self._visible
-    end
+    self:_SetOpenState(not self._visible)
 end
 
 --[[
@@ -1095,6 +1436,67 @@ function Window:Notify(config)
 end
 
 --[[
+    Creates (or returns) the top-center Dynamic Island HUD linked to this window.
+
+    @param config DynamicIslandConfig? - Optional island overrides
+    @return DynamicIsland
+]]
+function Window:CreateDynamicIsland(config: DynamicIsland.DynamicIslandConfig?)
+    if self._dynamicIsland then
+        return self._dynamicIsland
+    end
+
+    local resolvedConfig = if config then table.clone(config) else {}
+    resolvedConfig.Window = self
+    resolvedConfig.Parent = resolvedConfig.Parent or self._screenGui
+    resolvedConfig.Title = resolvedConfig.Title or self._title
+    resolvedConfig.Icon = resolvedConfig.Icon or self._logo
+
+    self._dynamicIsland = DynamicIsland.new(resolvedConfig)
+    return self._dynamicIsland
+end
+
+function Window:GetDynamicIsland()
+    return self._dynamicIsland
+end
+
+--[[
+    Displays a status/telemetry update inside the window's Dynamic Island drawer
+    (creating the island automatically if not yet created).
+
+    @param statusConfig DynamicIsland.StatusConfig
+    @return DynamicIsland
+]]
+function Window:ShowIslandStatus(statusConfig: DynamicIsland.StatusConfig)
+    local island = self:CreateDynamicIsland()
+    island:ShowStatus(statusConfig)
+    return island
+end
+
+--[[
+    Creates (or returns) an external floating TrackerCard HUD linked to this window.
+
+    @param config TrackerCardConfig? - Optional tracker card configuration
+    @return TrackerCard
+]]
+function Window:CreateTrackerCard(config: TrackerCard.TrackerCardConfig?)
+    if self._trackerCard then
+        return self._trackerCard
+    end
+
+    local resolvedConfig = if config then table.clone(config) else {}
+    resolvedConfig.Window = self
+    resolvedConfig.Parent = resolvedConfig.Parent or self._screenGui
+
+    self._trackerCard = TrackerCard.new(resolvedConfig)
+    return self._trackerCard
+end
+
+function Window:GetTrackerCard()
+    return self._trackerCard
+end
+
+--[[
     Creates a new section in the sidebar
 
     @param name string - Section name
@@ -1107,18 +1509,96 @@ function Window:CreateSection(name: string)
     return section
 end
 
+function Window:_CreateSabotageTab()
+    local sabotageSection = self:CreateSection("Sabotage")
+    local sabotageTab = sabotageSection:CreateTab("Sabotage", nil)
+    sabotageTab:CreateSabotageSection()
+    self._sabotageTab = sabotageTab
+    return sabotageTab
+end
+
 --[[
     Selects a tab
 
     @param tab Tab - The tab to select
 ]]
+function Window:_ApplySearchFilter(query: string)
+    if not self._currentTab or not self._currentTab._elements then
+        return
+    end
+
+    local needle = string.lower((query or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    local function collectText(instance: Instance): string
+        local parts = {}
+        for _, desc in ipairs(instance:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local clean = desc.Text:gsub("<[^>]+>", "")
+                table.insert(parts, string.lower(clean))
+            end
+        end
+        return table.concat(parts, "\n")
+    end
+
+    local function filterElement(element): boolean
+        if not element or not element._frame then
+            return true
+        end
+
+        if element._elements then
+            local anyChildVisible = false
+            for _, child in ipairs(element._elements) do
+                if filterElement(child) then
+                    anyChildVisible = true
+                end
+            end
+            local sectionMatched = needle == ""
+                or anyChildVisible
+                or (
+                    element._title ~= nil
+                    and string.find(string.lower(element._title), needle, 1, true) ~= nil
+                )
+            element._frame.Visible = sectionMatched
+            return sectionMatched
+        end
+
+        local matched = needle == ""
+            or string.find(collectText(element._frame), needle, 1, true) ~= nil
+        element._frame.Visible = matched
+        return matched
+    end
+
+    local function filterElements(elements)
+        for _, element in ipairs(elements) do
+            if element and element._currentSubTab and element._subTabs then
+                filterElements(element._currentSubTab._elements)
+            else
+                filterElement(element)
+            end
+        end
+    end
+
+    if self._currentTab._currentSubTab then
+        filterElements(self._currentTab._currentSubTab._elements)
+    else
+        filterElements(self._currentTab._elements)
+    end
+end
+
 function Window:SelectTab(tab)
     if self._currentTab then
         self._currentTab:Deselect()
     end
 
+    if self._contentContainer then
+        self._contentContainer.CanvasPosition = Vector2.zero
+    end
+
     self._currentTab = tab
     tab:Select()
+
+    if self._searchBox and self._searchBox.Text ~= "" then
+        self:_ApplySearchFilter(self._searchBox.Text)
+    end
 end
 
 --[[
@@ -1548,6 +2028,9 @@ function Window:GetMinimizedSignal(): RBXScriptSignal
     return self._minimizedChangedEvent.Event
 end
 
+--[[
+    Destroys the window and cleans up resources
+]]
 function Window:Destroy()
     if self._destroyed then
         return
@@ -1576,12 +2059,27 @@ function Window:Destroy()
         self._dragConnection.Disconnect()
     end
 
-    if self._bottomDragConnection then
-        self._bottomDragConnection.Disconnect()
+    if self._screenGui then
+        SmartAlign.Cleanup(self._screenGui)
     end
 
     if self._acrylicBlur then
         self._acrylicBlur:Destroy()
+    end
+
+    if self._themeConnection and type(self._themeConnection.Disconnect) == "function" then
+        self._themeConnection:Disconnect()
+        self._themeConnection = nil
+    end
+
+    if self._dynamicIsland then
+        self._dynamicIsland:Destroy()
+        self._dynamicIsland = nil
+    end
+
+    if self._trackerCard then
+        self._trackerCard:Destroy()
+        self._trackerCard = nil
     end
 
     if self._minimizedChangedEvent then

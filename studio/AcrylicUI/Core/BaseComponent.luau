@@ -29,6 +29,7 @@ export type BaseConfig = {
     StrokeColor: Color3?,
     StrokeTransparency: number?,
     StrokeThickness: number?,
+    Shadow: (boolean | { [string]: any })?,
     Blockable: boolean?,
     Flag: string?,
     Window: any?,
@@ -41,9 +42,9 @@ local function buildFrameProperties(config: BaseConfig): { [string]: any }
         BackgroundColor3 = config.BackgroundColor3 or Colors.Secondary,
         BackgroundTransparency = if config.BackgroundTransparency ~= nil
             then config.BackgroundTransparency
-            else CommonDefaults.SurfaceTransparency or 0.4,
+            else CommonDefaults.SurfaceTransparency or 0.1,
         BorderSizePixel = 0,
-        Size = config.Size or UDim2.new(1, 0, 0, 40),
+        Size = config.Size or UDim2.new(1, 0, 0, 44),
         Parent = config.Parent,
     }
 
@@ -74,16 +75,35 @@ function BaseComponent.new(classTable: any?, config: BaseConfig)
     self._frame = Create.Instance(config.Class or "Frame", buildFrameProperties(config))
 
     if config.Corner ~= false then
-        Create.Corner(self._frame, config.CornerRadius or Sizes.Corner.Medium)
+        Create.Corner(self._frame, config.CornerRadius or Sizes.Corner.Large)
     end
 
     if config.Stroke ~= false then
         self._stroke = Create.Stroke(
             self._frame,
             config.StrokeColor,
-            config.StrokeTransparency,
+            if config.StrokeTransparency ~= nil then config.StrokeTransparency else 0.25,
             config.StrokeThickness
         )
+    end
+
+    local bgTransparency = if config.BackgroundTransparency ~= nil
+        then config.BackgroundTransparency
+        else CommonDefaults.SurfaceTransparency or 0.1
+    local shouldAttachShadow = if config.Shadow ~= nil
+        then config.Shadow ~= false
+        else (config.Stroke ~= false and bgTransparency < 1)
+
+    if shouldAttachShadow then
+        local shadowConfig = if type(config.Shadow) == "table"
+            then config.Shadow
+            else {
+                Transparency = 0.45,
+                BlurRadius = 10,
+                Offset = UDim2.fromOffset(0, 3),
+                ShowBehindParent = false,
+            }
+        self._shadow = Create.Shadow(self._frame, shadowConfig)
     end
 
     if config.Blockable == true then

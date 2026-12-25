@@ -19,6 +19,7 @@ Slider.__index = Slider
 setmetatable(Slider, { __index = BaseComponent })
 local SliderDefaults = Defaults.Slider
 local ComponentDefaults = Defaults.Components or {}
+local CommonDefaults = ComponentDefaults.Common or {}
 local SliderComponentDefaults = ComponentDefaults.Slider or {}
 
 export type SliderConfig = {
@@ -124,7 +125,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     self._dragging = false
 
     -- Label
-    Create.ComponentLabel(
+    local label = Create.ComponentLabel(
         self._frame,
         name,
         hasDescription,
@@ -145,44 +146,50 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         )
     )
 
+    if not hasDescription then
+        label.Position = UDim2.new(0, 12, 0.5, -10)
+        label.Size = UDim2.new(0, Sizes.Slider.LabelWidth or 86, 0, 20)
+        label.TextTruncate = Enum.TextTruncate.AtEnd
+    end
+
     -- Value display
     self._valueLabel = Create.Instance("TextLabel", {
         Name = "Value",
-        FontFace = Fonts.Regular,
+        FontFace = Fonts.Medium,
         TextColor3 = Colors.Text,
         Text = tostring(self._value),
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
-        Position = UDim2.new(
-            1,
-            -(Sizes.Slider.ValueRightOffset or 60),
-            0,
-            hasDescription and (Sizes.Slider.HeaderTopWithDescription or 4)
-                or (Sizes.Slider.HeaderTop or 5)
-        ),
-        TextSize = Fonts.Size.Normal,
-        Size = UDim2.new(0, Sizes.Slider.ValueWidth or 50, 0, Sizes.Component.LabelHeight or 20),
+        Position = if hasDescription
+            then UDim2.new(
+                1,
+                -(Sizes.Slider.ValueRightOffset or 44),
+                0,
+                Sizes.Slider.HeaderTopWithDescription or 4
+            )
+            else UDim2.new(1, -(Sizes.Slider.ValueRightOffset or 46), 0.5, -10),
+        TextSize = Fonts.Size.Small,
+        Size = UDim2.new(0, Sizes.Slider.ValueWidth or 34, 0, Sizes.Component.LabelHeight or 20),
         Parent = self._frame,
     })
 
     -- Track background
+    local trackHeight = Sizes.Slider.TrackHeight or 5
     self._track = Create.Instance("Frame", {
         Name = "Track",
-        BackgroundColor3 = Colors.Background,
-        Position = UDim2.new(
-            0,
-            Sizes.Slider.TrackHorizontalPadding or 10,
-            0,
-            hasDescription and (Sizes.Slider.TrackTopWithDescription or 39)
-                or (Sizes.Slider.TrackTop or 29)
-        ),
+        BackgroundColor3 = Colors.SurfaceElevated or Colors.Background,
+        Position = if hasDescription
+            then UDim2.new(
+                0,
+                Sizes.Slider.TrackHorizontalPadding or 10,
+                0,
+                Sizes.Slider.TrackTopWithDescription or 39
+            )
+            else UDim2.new(0, 104, 0.5, -math.floor(trackHeight / 2)),
         BorderSizePixel = 0,
-        Size = UDim2.new(
-            1,
-            -((Sizes.Slider.TrackHorizontalPadding or 10) * 2),
-            0,
-            Sizes.Slider.TrackHeight
-        ),
+        Size = if hasDescription
+            then UDim2.new(1, -((Sizes.Slider.TrackHorizontalPadding or 10) * 2), 0, trackHeight)
+            else UDim2.new(1, -154, 0, trackHeight),
         Parent = self._frame,
     })
 
@@ -193,7 +200,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     local initialFill = (self._value - self._min) / range
     self._fill = Create.Instance("Frame", {
         Name = "Fill",
-        BackgroundColor3 = Colors.Accent,
+        BackgroundColor3 = Colors.Success or Colors.Accent,
         BorderSizePixel = 0,
         Size = UDim2.new(initialFill, 0, 1, 0),
         Parent = self._track,
@@ -201,8 +208,49 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
 
     Create.Corner(self._fill, Sizes.Corner.Full)
 
+    -- Thumb knob
+    local thumbSize = Sizes.Slider.ThumbSize or 12
+    self._thumb = Create.Instance("Frame", {
+        Name = "Thumb",
+        BackgroundColor3 = Colors.Text,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.new(0, thumbSize, 0, thumbSize),
+        ZIndex = 2,
+        Parent = self._fill,
+    })
+    Create.Corner(self._thumb, Sizes.Corner.Full)
+    Create.Stroke(self._thumb, Colors.Background, 0.3, 1.5)
+
+    local thumbScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = self._thumb,
+    })
+
+    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
+    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+
+    self:Connect(self._frame.MouseEnter, function()
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.AccentBorder or Colors.Border }, "Fast")
+            end
+        end
+    end)
+
+    self:Connect(self._frame.MouseLeave, function()
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+            end
+        end
+    end)
+
     -- Input handling
-    self:Connect(self._track.InputBegan, function(input)
+    local function handleDragBegan(input: InputObject)
         if self._blocked then
             return
         end
@@ -212,18 +260,25 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
             or input.UserInputType == Enum.UserInputType.Touch
         then
             self._dragging = true
+            Tween.Create(thumbScale, { Scale = 1.24 }, "Fast")
             self:_UpdateFromInput(input)
         end
-    end)
+    end
 
-    self:Connect(self._track.InputEnded, function(input)
+    local function handleDragEnded(input: InputObject)
         if
             input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch
         then
             self._dragging = false
+            Tween.Create(thumbScale, { Scale = 1 }, "Fast")
         end
-    end)
+    end
+
+    self:Connect(self._track.InputBegan, handleDragBegan)
+    self:Connect(self._track.InputEnded, handleDragEnded)
+    self:Connect(self._thumb.InputBegan, handleDragBegan)
+    self:Connect(self._thumb.InputEnded, handleDragEnded)
 
     self:Connect(Services.UserInputService.InputChanged, function(input)
         if
@@ -273,7 +328,8 @@ end
 function Slider:_UpdateVisual()
     local range = math.max(self._max - self._min, 1)
     local fillRatio = math.clamp((self._value - self._min) / range, 0, 1)
-    Tween.Create(self._fill, { Size = UDim2.new(fillRatio, 0, 1, 0) }, "Instant")
+    local speed = if self._dragging then "Instant" else "Fast"
+    Tween.Create(self._fill, { Size = UDim2.new(fillRatio, 0, 1, 0) }, speed)
     self._valueLabel.Text = tostring(self._value)
 end
 

@@ -7,15 +7,15 @@
 local Animation = {
     -- Duration presets (in seconds)
     Duration = {
-        Instant = 0.05,
-        Fast = 0.1,
-        Normal = 0.15,
-        Slow = 0.2,
-        VerySlow = 0.3,
+        Instant = 0.06,
+        Fast = 0.14,
+        Normal = 0.22,
+        Slow = 0.30,
+        VerySlow = 0.40,
     },
 
     -- Default easing style
-    DefaultEasing = Enum.EasingStyle.Quad,
+    DefaultEasing = Enum.EasingStyle.Quart,
 
     -- Default easing direction
     DefaultDirection = Enum.EasingDirection.Out,

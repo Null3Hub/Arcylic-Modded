@@ -80,11 +80,11 @@ local Defaults = {
     Components = {
         Common = {
             EmptyText = "",
-            HeightWithDescription = 50,
-            SurfaceTransparency = 0.4,
+            HeightWithDescription = 54,
+            SurfaceTransparency = 0.1,
             ControlTransparency = 0.04,
-            HoverTransparency = 0.3,
-            PressedTransparency = 0.2,
+            HoverTransparency = 0.02,
+            PressedTransparency = 0,
             HoverFaintTransparency = 0.7,
             OptionHoverTransparency = 0.5,
             BlockerTransparency = 0.22,
@@ -123,11 +123,13 @@ local Defaults = {
             Name = "Color Picker",
             Presets = {
                 Color3.fromRGB(255, 255, 255),
-                Color3.fromRGB(255, 0, 0),
-                Color3.fromRGB(0, 255, 0),
-                Color3.fromRGB(0, 128, 255),
-                Color3.fromRGB(255, 128, 0),
-                Color3.fromRGB(255, 0, 255),
+                Color3.fromRGB(200, 200, 200),
+                Color3.fromRGB(40, 40, 40),
+                Color3.fromRGB(239, 68, 68),
+                Color3.fromRGB(245, 158, 11),
+                Color3.fromRGB(34, 197, 94),
+                Color3.fromRGB(59, 130, 246),
+                Color3.fromRGB(168, 85, 247),
             },
         },
         TextBox = {
@@ -163,6 +165,19 @@ local Defaults = {
         Max = 100,
         Value = 50,
         Increment = 1,
+    },
+
+    DynamicIsland = {
+        Title = "Acrylic UI",
+        InstanceName = "DynamicIsland",
+        StatusDuration = 4,
+        MinAutoCollapseDuration = 1,
+        MaxAutoCollapseDuration = 60,
+        AnimationDuration = 0.30,
+        TelemetryInterval = 0.5,
+        DefaultCounters = "Ready  •  Idle",
+        StudioExecutor = "Studio",
+        UnknownExecutor = "Roblox",
     },
 }
 

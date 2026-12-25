@@ -105,19 +105,187 @@ end
     @param thickness number? - Stroke thickness (default: 1)
     @return UIStroke
 ]]
+export type StrokeConfig = {
+    ApplyStrokeMode: Enum.ApplyStrokeMode?,
+    BorderStrokePosition: Enum.BorderStrokePosition?,
+    BorderOffset: UDim?,
+    StrokeSizingMode: Enum.StrokeSizingMode?,
+    LineJoinMode: Enum.LineJoinMode?,
+    ZIndex: number?,
+    Enabled: boolean?,
+}
+
+export type GradientConfig = {
+    Name: string?,
+    Color: (ColorSequence | { Color3 })?,
+    Transparency: (NumberSequence | number)?,
+    Rotation: number?,
+    Offset: Vector2?,
+    Scale: number?,
+    Type: any?,
+    TileMode: any?,
+    Enabled: boolean?,
+}
+
+export type ShadowConfig = {
+    Name: string?,
+    Color: Color3?,
+    Transparency: number?,
+    BlurRadius: (UDim | number)?,
+    Offset: (UDim2 | Vector2)?,
+    Spread: (UDim2 | Vector2 | number)?,
+    ShowBehindParent: boolean?,
+    Mode: any?,
+    ZIndex: number?,
+    Enabled: boolean?,
+}
+
 function Create.Stroke(
     parent: Instance,
     color: Color3?,
     transparency: number?,
-    thickness: number?
+    thickness: number?,
+    config: StrokeConfig?
 ): UIStroke
-    return Create.Instance("UIStroke", {
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    local resolvedConfig = config or {}
+    local stroke = Create.Instance("UIStroke", {
+        ApplyStrokeMode = resolvedConfig.ApplyStrokeMode or Enum.ApplyStrokeMode.Border,
+        LineJoinMode = resolvedConfig.LineJoinMode or Enum.LineJoinMode.Round,
         Color = color or Constants.Colors.Border,
         Transparency = transparency or 0,
         Thickness = thickness or 1,
-        Parent = parent,
+        ZIndex = resolvedConfig.ZIndex or 1,
+        Enabled = if resolvedConfig.Enabled ~= nil then resolvedConfig.Enabled else true,
     }) :: UIStroke
+
+    local uiStroke = stroke :: any
+    if resolvedConfig.BorderStrokePosition ~= nil then
+        pcall(function()
+            uiStroke.BorderStrokePosition = resolvedConfig.BorderStrokePosition
+        end)
+    end
+    if resolvedConfig.BorderOffset ~= nil then
+        pcall(function()
+            uiStroke.BorderOffset = resolvedConfig.BorderOffset
+        end)
+    end
+    if resolvedConfig.StrokeSizingMode ~= nil then
+        pcall(function()
+            uiStroke.StrokeSizingMode = resolvedConfig.StrokeSizingMode
+        end)
+    end
+
+    stroke.Parent = parent
+    return stroke
+end
+
+--[[
+    Creates a UIGradient modifier on a GuiObject, UIStroke, or UIShadow
+]]
+function Create.Gradient(parent: Instance, config: GradientConfig?): UIGradient
+    local resolvedConfig = config or {}
+    local gradient = Instance.new("UIGradient")
+    if resolvedConfig.Name then
+        gradient.Name = resolvedConfig.Name
+    end
+
+    local colorValue = resolvedConfig.Color
+    if typeof(colorValue) == "ColorSequence" then
+        gradient.Color = colorValue
+    elseif type(colorValue) == "table" and #colorValue >= 2 then
+        gradient.Color = ColorSequence.new(colorValue[1], colorValue[2])
+    end
+
+    local transValue = resolvedConfig.Transparency
+    if typeof(transValue) == "NumberSequence" then
+        gradient.Transparency = transValue
+    elseif type(transValue) == "number" then
+        gradient.Transparency = NumberSequence.new(transValue)
+    end
+
+    gradient.Rotation = resolvedConfig.Rotation or 0
+    if resolvedConfig.Offset then
+        gradient.Offset = resolvedConfig.Offset
+    end
+    gradient.Enabled = if resolvedConfig.Enabled ~= nil then resolvedConfig.Enabled else true
+
+    local uiGradient = gradient :: any
+    if resolvedConfig.Scale ~= nil then
+        pcall(function()
+            uiGradient.Scale = resolvedConfig.Scale
+        end)
+    end
+    if resolvedConfig.Type ~= nil then
+        pcall(function()
+            uiGradient.Type = resolvedConfig.Type
+        end)
+    end
+    if resolvedConfig.TileMode ~= nil then
+        pcall(function()
+            uiGradient.TileMode = resolvedConfig.TileMode
+        end)
+    end
+
+    gradient.Parent = parent
+    return gradient
+end
+
+--[[
+    Creates a native UIShadow modifier when supported by the runtime
+]]
+function Create.Shadow(parent: Instance, config: ShadowConfig?): Instance?
+    local ok, shadow = pcall(Instance.new, "UIShadow")
+    if not ok or not shadow then
+        return nil
+    end
+
+    local resolvedConfig = config or {}
+    local uiShadow = shadow :: any
+
+    local blurRadius = resolvedConfig.BlurRadius
+    local resolvedBlur = if typeof(blurRadius) == "UDim"
+        then blurRadius
+        else UDim.new(0, if type(blurRadius) == "number" then blurRadius else 10)
+
+    local offset = resolvedConfig.Offset
+    local resolvedOffset = if typeof(offset) == "UDim2"
+        then offset
+        elseif typeof(offset) == "Vector2" then UDim2.fromOffset(offset.X, offset.Y)
+        else UDim2.fromOffset(0, 3)
+
+    local spread = resolvedConfig.Spread
+    local resolvedSpread = if typeof(spread) == "UDim2"
+        then spread
+        elseif typeof(spread) == "Vector2" then UDim2.fromOffset(spread.X, spread.Y)
+        elseif type(spread) == "number" then UDim2.fromOffset(spread, spread)
+        else UDim2.fromOffset(0, 0)
+
+    uiShadow.Name = resolvedConfig.Name or "Shadow"
+    uiShadow.Color = resolvedConfig.Color or Color3.fromRGB(0, 0, 0)
+    uiShadow.Transparency = if resolvedConfig.Transparency ~= nil
+        then resolvedConfig.Transparency
+        else 0.45
+    uiShadow.BlurRadius = resolvedBlur
+    uiShadow.Offset = resolvedOffset
+    uiShadow.Spread = resolvedSpread
+    uiShadow.ShowBehindParent = if resolvedConfig.ShowBehindParent ~= nil
+        then resolvedConfig.ShowBehindParent
+        else false
+
+    if resolvedConfig.Mode ~= nil then
+        uiShadow.Mode = resolvedConfig.Mode
+    else
+        local applyMode = (Enum :: any).ApplyShadowMode
+        if applyMode and applyMode.Shape then
+            uiShadow.Mode = applyMode.Shape
+        end
+    end
+
+    uiShadow.ZIndex = if resolvedConfig.ZIndex ~= nil then resolvedConfig.ZIndex else -1
+    uiShadow.Enabled = if resolvedConfig.Enabled ~= nil then resolvedConfig.Enabled else true
+    uiShadow.Parent = parent
+
+    return shadow
 end
 
 --[[

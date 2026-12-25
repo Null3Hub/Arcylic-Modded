@@ -31,18 +31,24 @@ local function deepMerge(base, overrides)
 end
 
 local Colors = {
-    -- Primary colors
+    -- Primary colors (original monochrome black & white acrylic palette)
     Background = Color3.fromRGB(12, 12, 12),
+    Canvas = Color3.fromRGB(16, 16, 16),
     Secondary = Color3.fromRGB(20, 20, 20),
+    SurfaceElevated = Color3.fromRGB(30, 30, 30),
     Border = Color3.fromRGB(39, 39, 39),
 
     -- Text colors
     Text = Color3.fromRGB(255, 255, 255),
-    TextDark = Color3.fromRGB(93, 93, 93),
-    TextFade = Color3.fromRGB(9, 9, 9),
+    TextDark = Color3.fromRGB(115, 115, 115),
+    TextFade = Color3.fromRGB(72, 72, 72),
 
-    -- Accent color (customizable)
+    -- Accent colors (monochrome white default; runtime SetTheme supported)
     Accent = Color3.fromRGB(255, 255, 255),
+    AccentSurface = Color3.fromRGB(30, 30, 30),
+    AccentBorder = Color3.fromRGB(76, 76, 76),
+    Success = Color3.fromRGB(255, 255, 255),
+    Link = Color3.fromRGB(215, 215, 215),
 
     -- Toggle specific colors
     Toggle = {
@@ -60,12 +66,51 @@ local Colors = {
 
     -- Window control colors
     CloseHover = Color3.fromRGB(255, 100, 100),
-    ResizeHandle = Color3.fromRGB(110, 110, 110),
+    ResizeHandle = Color3.fromRGB(205, 205, 205),
     Scrollbar = Color3.fromRGB(60, 60, 60),
 }
 
 -- Frozen snapshot of factory defaults for ResetTheme
 Colors._defaults = deepCopy(Colors)
+
+-- Theme change subscribers (kept outside table fields copied by Snapshot/ResetTheme)
+local _themeListeners: { [number]: (theme: { [string]: any }) -> () } = {}
+local _nextListenerId = 0
+
+local function emitThemeChanged()
+    local snapshot = Colors:Snapshot()
+    for _, listener in pairs(_themeListeners) do
+        task.spawn(function()
+            local ok, err = pcall(listener, snapshot)
+            if not ok then
+                warn("[AcrylicUI] Theme listener error: " .. tostring(err))
+            end
+        end)
+    end
+end
+
+--[[
+    Subscribes to runtime theme changes triggered by SetTheme or ResetTheme.
+
+    @param callback (theme: table) -> ()
+    @return { Disconnect: () -> () }
+]]
+function Colors:OnThemeChanged(callback: (theme: { [string]: any }) -> ()): { Disconnect: () -> () }
+    _nextListenerId += 1
+    local listenerId = _nextListenerId
+    _themeListeners[listenerId] = callback
+
+    local disconnected = false
+    return {
+        Disconnect = function()
+            if disconnected then
+                return
+            end
+            disconnected = true
+            _themeListeners[listenerId] = nil
+        end,
+    }
+end
 
 --[[
     Applies a partial theme override to the active Colors table.
@@ -88,6 +133,8 @@ function Colors:SetTheme(overrides: { [string]: any })
             self[key] = value
         end
     end
+
+    emitThemeChanged()
 end
 
 --[[
@@ -104,6 +151,8 @@ function Colors:ResetTheme()
             self[key] = value
         end
     end
+
+    emitThemeChanged()
 end
 
 --[[

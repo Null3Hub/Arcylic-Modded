@@ -109,9 +109,10 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
     Create.Corner(self._switchBg, Sizes.Corner.Full)
 
     -- Switch circle
+    local disabledCircleColor = Color3.fromRGB(165, 165, 165)
     self._circle = Create.Instance("Frame", {
         Name = "Circle",
-        BackgroundColor3 = Colors.Toggle.Circle,
+        BackgroundColor3 = if self._enabled then Colors.Toggle.Circle else disabledCircleColor,
         AnchorPoint = Vector2.new(0, 0.5),
         Position = if self._enabled
             then UDim2.new(0, knobEnabledX, 0.5, 0)
@@ -122,6 +123,12 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
     })
 
     Create.Corner(self._circle, Sizes.Corner.Full)
+    Create.Shadow(self._circle, {
+        Transparency = 0.58,
+        BlurRadius = 4,
+        Offset = UDim2.fromOffset(0, 1),
+        ShowBehindParent = false,
+    })
 
     -- Click area
     local button = Create.Instance("TextButton", {
@@ -131,6 +138,27 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Size = UDim2.new(1, 0, 1, 0),
         Parent = self._frame,
     })
+
+    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
+    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+
+    self:Connect(button.MouseEnter, function()
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.AccentBorder or Colors.Border }, "Fast")
+            end
+        end
+    end)
+
+    self:Connect(button.MouseLeave, function()
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+            end
+        end
+    end)
 
     self:Connect(button.MouseButton1Click, function()
         if self._blocked then
@@ -164,6 +192,7 @@ function Toggle:_UpdateVisual()
     if self._enabled then
         Tween.Create(self._switchBg, { BackgroundColor3 = Colors.Toggle.Enabled }, "Normal")
         Tween.Create(self._circle, {
+            BackgroundColor3 = Colors.Toggle.Circle,
             Position = UDim2.new(
                 0,
                 Sizes.Toggle.Width - Sizes.Toggle.Circle - (Sizes.Toggle.Padding or 4),
@@ -173,11 +202,10 @@ function Toggle:_UpdateVisual()
         }, "Normal")
     else
         Tween.Create(self._switchBg, { BackgroundColor3 = Colors.Toggle.Disabled }, "Normal")
-        Tween.Create(
-            self._circle,
-            { Position = UDim2.new(0, Sizes.Toggle.Padding or 4, 0.5, 0) },
-            "Normal"
-        )
+        Tween.Create(self._circle, {
+            BackgroundColor3 = Color3.fromRGB(165, 165, 165),
+            Position = UDim2.new(0, Sizes.Toggle.Padding or 4, 0.5, 0),
+        }, "Normal")
     end
 end
 

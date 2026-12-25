@@ -6,12 +6,13 @@
 
 local Layers = {
     Window = {
+        Shadow = 0,
+        Container = 1,
         TopBarDragArea = 5,
         TopBarControls = 6,
         PopupLayer = 900,
         ResizeHandle = 1000,
-        BottomDragArea = 1000,
-        BottomDragBar = 1001,
+        DockGuide = 1002,
     },
 
     Dropdown = {
@@ -30,6 +31,14 @@ local Layers = {
 
     ColorPicker = {
         Palette = 2000,
+    },
+
+    TrackerCard = {
+        Container = 2950,
+    },
+
+    DynamicIsland = {
+        Container = 3000,
     },
 }
 

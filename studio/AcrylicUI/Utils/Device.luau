@@ -73,7 +73,7 @@ end
 ]]
 function Device.GetViewportSize(): Vector2
     local camera = workspace.CurrentCamera
-    if not camera then
+    if not camera or camera.ViewportSize.X <= 1 or camera.ViewportSize.Y <= 1 then
         return DEFAULT_VIEWPORT
     end
 

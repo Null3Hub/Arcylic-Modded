@@ -12,6 +12,7 @@ local Toggle = require(script.Parent.Toggle)
 local Slider = require(script.Parent.Slider)
 local Dropdown = require(script.Parent.Dropdown)
 local TextBox = require(script.Parent.TextBox)
+local Bento = require(script.Parent.Bento)
 
 local ContentSection = {}
 ContentSection.__index = ContentSection
@@ -25,20 +26,64 @@ local NotificationDefaults = Defaults.Notification or {}
 local ComponentIcons = Icons.Components or {}
 local NotificationIcons = Icons.Notification or {}
 
+local function escapeRichText(str: string): string
+    return (str:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+local function formatSectionTitle(prefix: string?, title: string): (string, boolean)
+    local dimColor = Colors.TextDark or Color3.fromRGB(115, 115, 115)
+    local colorTag = string.format(
+        "rgb(%d,%d,%d)",
+        math.round(dimColor.R * 255),
+        math.round(dimColor.G * 255),
+        math.round(dimColor.B * 255)
+    )
+
+    if prefix and prefix ~= "" then
+        return string.format(
+            '<font color="%s">%s</font> %s',
+            colorTag,
+            escapeRichText(tostring(prefix)),
+            escapeRichText(title)
+        ),
+            true
+    end
+
+    local matchedPrefix, rest = title:match("^(SECTION%s+[^:]+:)%s*(.+)$")
+    if matchedPrefix and rest then
+        return string.format(
+            '<font color="%s">%s</font> %s',
+            colorTag,
+            escapeRichText(matchedPrefix),
+            escapeRichText(rest)
+        ),
+            true
+    end
+
+    return title, false
+end
+
 function ContentSection.new(tab, config)
     local sectionConfig = if type(config) == "table" then config else { Title = config }
     local title = tostring(sectionConfig.Title or sectionConfig.Name or "Section")
+    local formattedTitle, usesRichText = formatSectionTitle(sectionConfig.Prefix, title)
     local description = Create.GetDescription(sectionConfig)
     local hasDescription = description ~= nil
-    local headerHeight = hasDescription and 54 or 42
+    local actionText = sectionConfig.ActionText
+    local actionCallback = sectionConfig.ActionCallback
+    local headerHeight = hasDescription and 42 or 22
 
     local self = BaseComponent.new(ContentSection, {
         Parent = tab._content,
         Size = UDim2.new(1, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Corner = false,
+        Stroke = false,
         Blockable = false,
         Window = tab._window,
         Properties = {
             AutomaticSize = Enum.AutomaticSize.Y,
+            ClipsDescendants = false,
         },
     })
 
@@ -46,7 +91,7 @@ function ContentSection.new(tab, config)
     self._window = tab._window
     self._title = title
     self._elements = {}
-    Create.ListLayout(self._frame, 0)
+    Create.ListLayout(self._frame, 6)
 
     self._header = Create.Instance("Frame", {
         Name = "Header",
@@ -58,16 +103,38 @@ function ContentSection.new(tab, config)
 
     self._label = Create.Instance("TextLabel", {
         Name = "Title",
-        FontFace = Fonts.Regular,
+        FontFace = Fonts.Bold,
         TextColor3 = Colors.Text,
-        Text = title,
+        Text = formattedTitle,
+        RichText = usesRichText,
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Section,
-        Position = UDim2.new(0, 10, 0, hasDescription and 7 or 11),
-        Size = UDim2.new(1, -20, 0, Sizes.Tab.SectionHeight or 25),
+        TextSize = 13,
+        Position = UDim2.new(0, 2, 0, 2),
+        Size = UDim2.new(1, -90, 0, 18),
         Parent = self._header,
     })
+
+    if actionText and actionText ~= "" then
+        local actionBtn = Create.Instance("TextButton", {
+            Name = "ActionLink",
+            FontFace = Fonts.Medium,
+            TextColor3 = Colors.Link or Colors.Accent,
+            Text = tostring(actionText),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            BackgroundTransparency = 1,
+            TextSize = 12,
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -2, 0, 4),
+            Size = UDim2.new(0, 80, 0, 20),
+            Parent = self._header,
+        })
+        self:Connect(actionBtn.MouseButton1Click, function()
+            if type(actionCallback) == "function" then
+                actionCallback()
+            end
+        end)
+    end
 
     self._description = Create.Instance("TextLabel", {
         Name = "Description",
@@ -78,8 +145,8 @@ function ContentSection.new(tab, config)
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         TextSize = Fonts.Size.Tiny,
-        Position = UDim2.new(0, 10, 0, 30),
-        Size = UDim2.new(1, -20, 0, Sizes.Component.DescriptionHeight or 14),
+        Position = UDim2.new(0, 2, 0, 24),
+        Size = UDim2.new(1, -4, 0, Sizes.Component.DescriptionHeight or 14),
         Visible = hasDescription,
         Parent = self._header,
     })
@@ -87,8 +154,10 @@ function ContentSection.new(tab, config)
     self._separator = Create.Instance("Frame", {
         Name = "Separator",
         BackgroundColor3 = Colors.Border,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 0, 1),
+        Size = UDim2.new(1, 0, 0, 0),
+        Visible = false,
         LayoutOrder = 1,
         Parent = self._frame,
     })
@@ -102,8 +171,7 @@ function ContentSection.new(tab, config)
         Parent = self._frame,
     })
 
-    Create.Padding(self._container, 10, 10, 10, 10)
-    Create.ListLayout(self._container, Sizes.Tab.ContentPadding or 8)
+    Create.ListLayout(self._container, 8)
 
     return self
 end
@@ -146,6 +214,31 @@ end
 
 function ContentSection:TextBox(config)
     return self:_AddElement(TextBox.new(self._container, config, self._window))
+end
+
+function ContentSection:CreateCardRow(config)
+    return self:_AddElement(Bento.CardRow(self._container, self._window, config))
+end
+
+function ContentSection:ItemRow(config)
+    return self:_AddElement(Bento.ItemRow(self._container, self._window, config))
+end
+
+function ContentSection:CreateRow(config)
+    return self:_AddElement(Bento.Row(self._container, self._window, config))
+end
+
+function ContentSection:CreateColumns(config)
+    return Bento.Columns(self._container, self._window, config)
+end
+
+function ContentSection:StatusCard(config)
+    return self:_AddElement(Bento.StatusCard(self._container, self._window, config))
+end
+
+function ContentSection:TrackerCard(config)
+    local TrackerCard = require(script.Parent.TrackerCard)
+    return self:_AddElement(TrackerCard.new(self._container, config, self._window))
 end
 
 function ContentSection:CreateConfigSection()

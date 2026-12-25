@@ -1,6 +1,7 @@
 local Services = require(script.Parent.Parent.Utils.Services)
 
 local Create = require(script.Parent.Parent.Utils.Create)
+local Tween = require(script.Parent.Parent.Utils.Tween)
 local BaseComponent = require(script.Parent.Parent.Core.BaseComponent)
 local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
@@ -46,30 +47,36 @@ function Keybind.new(parent: Instance, config, window)
 
     self._box = Create.Instance("Frame", {
         Name = "KeyBox",
-        BackgroundColor3 = Colors.Secondary,
+        BackgroundColor3 = Colors.Canvas or Colors.Secondary,
         BackgroundTransparency = CommonDefaults.ControlTransparency or 0.04,
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -(KeybindSizes.BoxRightOffset or 10), 0.5, 0),
+        Position = UDim2.new(1, -(KeybindSizes.BoxRightOffset or 12), 0.5, 0),
         BorderSizePixel = 0,
         Size = UDim2.new(
             0,
-            KeybindSizes.BoxWidth or KeybindDefaults.BoxWidth or 30,
+            KeybindSizes.BoxWidth or KeybindDefaults.BoxWidth or 62,
             0,
-            KeybindSizes.BoxHeight or 26
+            KeybindSizes.BoxHeight or 24
         ),
         Parent = self._frame,
     })
 
     Create.Corner(self._box, Sizes.Corner.Small)
-    Create.Stroke(self._box)
+    local boxStroke = Create.Stroke(self._box, Colors.Border, 0.2, 1)
+    Create.Shadow(self._box, {
+        Transparency = 0.58,
+        BlurRadius = 5,
+        Offset = UDim2.fromOffset(0, 2),
+        ShowBehindParent = false,
+    })
 
     self._label = Create.Instance("TextLabel", {
         Name = "Key",
-        FontFace = Fonts.Regular,
-        TextColor3 = Colors.Text,
-        Text = default.Name,
+        FontFace = Fonts.Medium,
+        TextColor3 = Colors.TextDark,
+        Text = "[" .. default.Name .. "] Press",
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Normal,
+        TextSize = Fonts.Size.Small,
         Size = UDim2.new(1, 0, 1, 0),
         Parent = self._box,
     })
@@ -96,26 +103,66 @@ function Keybind.new(parent: Instance, config, window)
         callback()
     end)
 
+    local compactStyle = config.Compact == true
+
     local function refresh()
         if self._listening then
             self._label.Text = KeybindDefaults.ListeningText or "..."
-            self._box.Size = UDim2.new(
-                0,
-                KeybindSizes.ListeningWidth or KeybindDefaults.ListeningWidth or 43,
-                0,
-                KeybindSizes.BoxHeight or 26
+            Tween.Create(self._label, { TextColor3 = Colors.Accent }, "Fast")
+            Tween.Create(
+                boxStroke,
+                { Color = Colors.AccentBorder or Colors.Accent, Transparency = 0 },
+                "Fast"
             )
+            Tween.Create(self._box, {
+                Size = UDim2.new(
+                    0,
+                    KeybindSizes.ListeningWidth or KeybindDefaults.ListeningWidth or 48,
+                    0,
+                    KeybindSizes.BoxHeight or 24
+                ),
+            }, "Fast")
         else
             local keyName = self._currentKey.Name
-            local w = math.max(
-                #keyName * (KeybindDefaults.TextWidthScale or 9)
-                    + (KeybindDefaults.TextWidthPadding or 10),
-                KeybindDefaults.MinWidth or 24
+            local displayText = if compactStyle then keyName else ("[" .. keyName .. "] Press")
+            local w = if compactStyle
+                then math.max(
+                    #keyName * (KeybindDefaults.TextWidthScale or 9)
+                        + (KeybindDefaults.TextWidthPadding or 10),
+                    KeybindDefaults.MinWidth or 24
+                )
+                else math.max(#displayText * 7 + 16, 62)
+            Tween.Create(
+                self._box,
+                { Size = UDim2.new(0, w, 0, KeybindSizes.BoxHeight or 24) },
+                "Fast"
             )
-            self._box.Size = UDim2.new(0, w, 0, KeybindSizes.BoxHeight or 26)
-            self._label.Text = keyName
+            self._label.Text = displayText
+            Tween.Create(self._label, { TextColor3 = Colors.TextDark }, "Fast")
+            Tween.Create(boxStroke, { Color = Colors.Border, Transparency = 0.2 }, "Fast")
         end
     end
+
+    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
+    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+
+    self:Connect(self._frame.MouseEnter, function()
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.AccentBorder or Colors.Border }, "Fast")
+            end
+        end
+    end)
+
+    self:Connect(self._frame.MouseLeave, function()
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+            end
+        end
+    end)
 
     self:Connect(self._listenBtn.MouseButton1Click, function()
         if self._blocked then

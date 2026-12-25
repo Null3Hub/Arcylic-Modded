@@ -39,140 +39,95 @@ for (const windowPath of [
   );
   assertIncludes(windowPath, '"MinimizeControlFrame"');
   assertIncludes(windowPath, '"CloseControlFrame"');
-  assertIncludes(windowPath, "WindowChromeSizes.ControlFrameGap or 1");
-  assertIncludes(windowPath, "WindowChromeSizes.ControlFrameRightInset or 5");
-  assertIncludes(windowPath, "WindowChromeSizes.ControlFrameTop or 7");
-  assertIncludes(windowPath, "WindowChromeSizes.ControlFrameButtonWidth or 31");
-  assertIncludes(windowPath, "WindowChromeSizes.ControlFrameHeight or 31");
-  assertIncludes(windowPath, "UDim.new(0, 5)");
-  assertIncludes(windowPath, "ApplyStrokeMode = Enum.ApplyStrokeMode.Border");
-  assertIncludes(windowPath, "BorderStrokePosition = Enum.BorderStrokePosition.Inner");
-  assertIncludes(windowPath, "LineJoinMode = Enum.LineJoinMode.Round");
   assertIncludes(windowPath, "self._headerSeparator = Create.Instance(\"Frame\"");
-  assertIncludes(windowPath, "self._headerSeparator.Visible = false");
-  assertIncludes(windowPath, "self._headerSeparator.Visible = true");
   assertIncludes(windowPath, "self._minimizedChangedEvent = Instance.new(\"BindableEvent\")");
   assertIncludes(windowPath, "self._minimizedChangedEvent:Fire(self._minimized)");
   assertIncludes(windowPath, "function Window:GetMinimizedSignal(): RBXScriptSignal");
   assertIncludes(windowPath, "return self._minimizedChangedEvent.Event");
 }
 
-{
-  const studioWindowPath = "studio/AcrylicUI/Core/Window.luau";
-  assertNotIncludes(studioWindowPath, '"AvatarControlFrame"');
-  assertNotIncludes(studioWindowPath, 'Name = "AvatarSeparator"');
-  assertNotIncludes(studioWindowPath, "function Window:_CreateSidebarUserBlock()");
-  assertNotIncludes(studioWindowPath, "self:_CreateSidebarUserBlock()");
-  assertNotIncludes(studioWindowPath, 'Name = "SidebarUserBlock"');
-  assertIncludes(studioWindowPath, "function Window:_ApplyTopbarIconHover");
-  assertIncludes(studioWindowPath, "Logo: string?,");
-  assertNotIncludes(studioWindowPath, 'Name = "StudioTopbarShell"');
-  assertIncludes(studioWindowPath, 'Name = "StudioTopbarLogo"');
-  assertIncludes(studioWindowPath, "self._logo = config.Logo or");
-  assertIncludes(studioWindowPath, "Create.ApplyIcon(self._logoIcon, self._logo)");
-  assertIncludes(studioWindowPath, "ScaleType = Enum.ScaleType.Fit");
-  assertIncludes(studioWindowPath, "Position = UDim2.new(0, 10, 0, 23)");
-  assertIncludes(studioWindowPath, "Size = UDim2.new(0, 26, 0, 26)");
-  assertNotIncludes(studioWindowPath, "ImageColor3 = Colors.Accent");
-  assertIncludes(studioWindowPath, 'self._titleLabel.Name = "StudioTopbarTitle"');
-  assertIncludes(studioWindowPath, "self._titleLabel.Visible = true");
-  assertIncludes(studioWindowPath, "self._titleLabel.TextSize = 14");
-  assertIncludes(studioWindowPath, "self._titleLabel.Position = UDim2.new(0, 40, 0, 10)");
-  assertIncludes(studioWindowPath, "self._titleLabel.Size = UDim2.new(1, -160, 0, WindowChromeSizes.TitleHeight or 25)");
-  assertNotIncludes(studioWindowPath, 'Create.Instance("TextLabel", {\n\t\tName = "StudioTopbarTitle"');
-  assertIncludes(studioWindowPath, '"StudioTopbarConfig"');
-  assertIncludes(studioWindowPath, '"rbxassetid://11293977610"');
-  assertIncludes(studioWindowPath, '"StudioTopbarBell"');
-  assertIncludes(studioWindowPath, '"rbxassetid://11295275950"');
-  assertIncludes(studioWindowPath, "Position = UDim2.new(1, -rightOffset, 0, 23)");
-  assertIncludes(studioWindowPath, 'Name = "StudioTopbarAvatar"');
-  assertIncludes(studioWindowPath, "Parent = self._container");
-  assertIncludes(studioWindowPath, "self:_ApplyTopbarIconHover(self._logoIcon");
-  assertIncludes(studioWindowPath, "self:_ApplyTopbarIconHover(icon, Colors.Text, click)");
-  assertIncludes(studioWindowPath, "function Window:Logo(assetId: string?)");
-  assertIncludes(studioWindowPath, "self._logo = assetId or");
-  assertIncludes(studioWindowPath, "Create.ApplyIcon(self._logoIcon, self._logo)");
-  assertIncludes(studioWindowPath, "rbxassetid://94586681223401");
-  assertIncludes(studioWindowPath, "minimizeControlFrame.Visible = false");
-  assertIncludes(studioWindowPath, "closeControlFrame.Visible = false");
-  assertIncludes(studioWindowPath, "Services.Players.LocalPlayer");
-  assertIncludes(studioWindowPath, "GetUserThumbnailAsync");
-  assertIncludes(studioWindowPath, "Enum.ThumbnailType.HeadShot");
-  assertIncludes(studioWindowPath, "Enum.ThumbnailSize.Size48x48");
-  assertIncludes(studioWindowPath, "CornerRadius = UDim.new(1, 0)");
-  assertIncludes("studio/AcrylicUI/Constants/Sizes.luau", "TopBarControlsWidth = 80");
+for (const windowPath of [
+  "src/Core/Window.luau",
+  "studio/AcrylicUI/Core/Window.luau",
+]) {
+  assertIncludes(windowPath, 'Name = "HeaderAvatarFrame"');
+  assertIncludes(windowPath, 'Name = "HeaderAvatar"');
+  assertIncludes(windowPath, 'Name = "WelcomeLabel"');
+  assertIncludes(windowPath, 'Name = "SubtitleLabel"');
+  assertIncludes(windowPath, 'Name = "HeaderSearchFrame"');
+  assertIncludes(windowPath, 'Name = "HeaderSearchInput"');
+  assertIncludes(windowPath, '"SettingsControlFrame"');
+  assertIncludes(windowPath, 'Name = "SettingsIcon"');
+  assertIncludes(windowPath, 'Name = "ContentCanvas"');
+  assertIncludes(windowPath, 'Name = "DropShadow"');
+  assertIncludes(windowPath, "function Window:_ApplySearchFilter");
+  assertIncludes(windowPath, "function Window:_CreateSabotageTab()");
+  assertIncludes(windowPath, "Position = UDim2.new(0, sidebarWidth, 0, 2)");
+  assertIncludes(windowPath, "ScrollBarImageTransparency = 1");
+  assertIncludes(windowPath, "Services.Players.LocalPlayer");
+  assertIncludes(windowPath, "GetUserThumbnailAsync");
+  assertIncludes(windowPath, "Enum.ThumbnailType.HeadShot");
+  assertIncludes(windowPath, "Enum.ThumbnailSize.Size48x48");
+  assertIncludes(windowPath, "self._clampToViewport = clampToViewport");
+  assertIncludes(windowPath, "ResolveWindowSizes(nil, self._clampToViewport)");
+  assertIncludes(windowPath, "WindowLayers.Shadow or 0");
+  assertIncludes(windowPath, "function Window:CreateDynamicIsland");
+  assertIncludes(windowPath, "function Window:CreateTrackerCard");
+  assertIncludes(windowPath, "function Window:SetMagneticGuide");
+  assertIncludes(windowPath, "function Window:_SetOpenState");
+  assertIncludes(windowPath, '"LeftMagneticGuide"');
+  assertIncludes(windowPath, '"RightMagneticGuide"');
+  assertNotIncludes(windowPath, "BottomMagneticGuide");
+  assertNotIncludes(windowPath, "BottomDragArea");
+  assertNotIncludes(windowPath, "_SetupBottomDragHandle");
 }
 
-{
-  const srcWindowPath = "src/Core/Window.luau";
-  assertIncludes(srcWindowPath, '"AvatarControlFrame"');
-  assertIncludes(srcWindowPath, 'Name = "Avatar"');
-  assertIncludes(srcWindowPath, 'Name = "AvatarSeparator"');
-  assertIncludes(srcWindowPath, "Services.Players.LocalPlayer");
-  assertIncludes(srcWindowPath, "GetUserThumbnailAsync");
-  assertIncludes(srcWindowPath, "Enum.ThumbnailType.HeadShot");
-  assertIncludes(srcWindowPath, "Enum.ThumbnailSize.Size48x48");
-  assertIncludes(srcWindowPath, "UDim.new(0, 5)");
-  assertIncludes(srcWindowPath, "Position = UDim2.new(0.5, 0, 0.5, 1)");
-  assertIncludes(srcWindowPath, "WindowChromeSizes.ControlFrameAvatarGap or 4");
-  assertIncludes(srcWindowPath, "WindowChromeSizes.ControlFrameSeparatorWidth or 1");
-  assertIncludes(srcWindowPath, "WindowChromeSizes.ControlFrameSeparatorHeight or 20");
-  assertIncludes("src/Constants/Sizes.luau", "ControlFrameAvatarGap = 4");
-  assertIncludes("src/Constants/Sizes.luau", "ControlFrameSeparatorWidth = 1");
-  assertIncludes("src/Constants/Sizes.luau", "ControlFrameSeparatorHeight = 20");
-  assertIncludes("src/Constants/Sizes.luau", "TopBarControlsWidth = 120");
+for (const sizesPath of [
+  "src/Constants/Sizes.luau",
+  "studio/AcrylicUI/Constants/Sizes.luau",
+]) {
+  assertIncludes(sizesPath, "SidebarWidth = 74");
+  assertIncludes(sizesPath, "HeaderHeight = 56");
+  assertIncludes(sizesPath, "TopBarControlsWidth = 120");
+  assertIncludes(sizesPath, "ControlFrameRightInset = 14");
+  assertIncludes(sizesPath, "ControlFrameTop = 14");
+  assertIncludes(sizesPath, "ControlFrameButtonWidth = 28");
+  assertIncludes(sizesPath, "ControlFrameGap = 4");
+  assertIncludes(sizesPath, "ControlFrameHeight = 28");
 }
 
-{
-  const studioWindowPath = "studio/AcrylicUI/Core/Window.luau";
-  const studioTabPath = "studio/AcrylicUI/Components/Tab.luau";
-  const studioContentSectionPath = "studio/AcrylicUI/Components/ContentSection.luau";
+for (const uiRoot of ["src", "studio/AcrylicUI"]) {
+  const tabPath = `${uiRoot}/Components/Tab.luau`;
+  const contentSectionPath = `${uiRoot}/Components/ContentSection.luau`;
+  const bentoPath = `${uiRoot}/Components/Bento.luau`;
 
-  assertIncludes(studioWindowPath, "function Window:_CreateSabotageTab()");
-  assertIncludes(studioWindowPath, 'self:CreateSection("Sabotage")');
-  assertIncludes(studioWindowPath, 'sabotageSection:CreateTab("Sabotage"');
-  assertIncludes(studioWindowPath, "sabotageTab:CreateSabotageSection()");
-  assertIncludes(studioWindowPath, "self:_CreateSabotageTab()");
-
-  assertIncludes(studioTabPath, "function Tab:CreateSabotageSection()");
-  assertIncludes(studioTabPath, 'self:CreateSection("Sabotage")');
-  assertIncludes(studioTabPath, "return section:CreateSabotageSection()");
-
-  assertIncludes(studioContentSectionPath, "function ContentSection:CreateSabotageSection()");
-  assertNotIncludes(studioContentSectionPath, 'Name = "SabotageIntro"');
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageContentRow"');
-  assertIncludes(studioContentSectionPath, "Parent = self._container");
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageAvatar"');
-  assertIncludes(studioContentSectionPath, "Size = UDim2.new(0, 60, 0, 60)");
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageWelcomeFrame"');
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageWelcomeText"');
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageDateText"');
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageDateClockSeparator"');
-  assertIncludes(studioContentSectionPath, 'Name = "SabotageClockText"');
-  assertIncludes(studioContentSectionPath, "TextYAlignment = Enum.TextYAlignment.Center");
-  assertIncludes(studioContentSectionPath, "TextTruncate = Enum.TextTruncate.AtEnd");
-  assertIncludes(studioContentSectionPath, "AnchorPoint = Vector2.new(0, 0.5)");
-  assertIncludes(studioContentSectionPath, "Position = UDim2.new(0, 10, 0.5, 0)");
-  assertIncludes(studioContentSectionPath, "Position = UDim2.new(1, -60, 1, -16)");
-  assertIncludes(studioContentSectionPath, "Position = UDim2.new(1, -55, 1, -16)");
-  assertIncludes(studioContentSectionPath, "Position = UDim2.new(1, -5, 1, -16)");
-  assertIncludes(studioContentSectionPath, "Size = UDim2.new(0, 1, 0, 12)");
-  assertIncludes(studioContentSectionPath, "Size = UDim2.new(0, 50, 0, 20)");
-  assertIncludes(studioContentSectionPath, "os.date(\"%d/%m/%Y\")");
-  assertIncludes(studioContentSectionPath, "dateLabel.Text = os.date");
-  assertIncludes(studioContentSectionPath, "os.date(\"%H:%M:%S\")");
-  assertIncludes(studioContentSectionPath, "while clockLabel.Parent do");
-  assertIncludes(studioContentSectionPath, "clockLabel.Text = os.date");
-  assertIncludes(studioContentSectionPath, "task.wait(1)");
-  assertIncludes(studioContentSectionPath, "Services.Players.LocalPlayer");
-  assertIncludes(studioContentSectionPath, "GetUserThumbnailAsync");
-  assertIncludes(studioContentSectionPath, "Enum.ThumbnailType.HeadShot");
-  assertIncludes(studioContentSectionPath, "Enum.ThumbnailSize.Size48x48");
-  assertIncludes(studioContentSectionPath, "displayName = localPlayer.DisplayName");
-  assertIncludes(studioContentSectionPath, "displayName == \"\"");
-  assertIncludes(studioContentSectionPath, '"Welcome to Sabotage, " .. displayName');
-  assertIncludes(studioContentSectionPath, "task.spawn(function()");
-  assertIncludes(studioContentSectionPath, "string.sub(welcomeText, 1, i)");
+  assertIncludes(tabPath, "function Tab:CreateSubTab(name: string)");
+  assertIncludes(tabPath, "function Tab:CreateRow(config)");
+  assertIncludes(tabPath, "function Tab:StatusCard(config)");
+  assertIncludes(tabPath, "function Tab:CreateCardRow(config)");
+  assertIncludes(tabPath, "function Tab:ItemRow(config)");
+  assertIncludes(tabPath, "function Tab:SectionHeader(config)");
+  assertIncludes(contentSectionPath, "local function formatSectionTitle");
+  assertIncludes(contentSectionPath, "function ContentSection:CreateRow(config)");
+  assertIncludes(contentSectionPath, "function ContentSection:StatusCard(config)");
+  assertIncludes(contentSectionPath, "function ContentSection:CreateCardRow(config)");
+  assertIncludes(contentSectionPath, "function ContentSection:ItemRow(config)");
+  assertIncludes(bentoPath, "function Bento.CardRow");
+  assertIncludes(bentoPath, "function Bento.ItemRow");
+  assertIncludes(bentoPath, "function Bento.StatusCard");
+  assertIncludes(bentoPath, "function Bento.Row");
+  assertIncludes(bentoPath, "function Bento.Columns");
+  assertIncludes(bentoPath, "function row:StatCard");
+  assertIncludes(bentoPath, "function row:ActionCard");
+  assertIncludes(`${uiRoot}/Components/Button.luau`, 'Variant == "Primary"');
+  assertIncludes(`${uiRoot}/Components/Dropdown.luau`, "self._inline");
+  assertIncludes(`${uiRoot}/Components/Dropdown.luau`, 'Name = "OptionIcon"');
+  assertIncludes(`${uiRoot}/Components/Dropdown.luau`, "BackgroundTransparency = 0");
+  assertIncludes(`${uiRoot}/Components/TextBox.luau`, "local inline =");
+  assertIncludes(`${uiRoot}/Components/Paragraph.luau`, 'Name = "InfoBadge"');
+  assertIncludes(`${uiRoot}/Components/ColorPicker.luau`, 'Name = "SVBox"');
+  assertIncludes(`${uiRoot}/Components/ColorPicker.luau`, 'Name = "HueBar"');
+  assertIncludes(`${uiRoot}/Components/ColorPicker.luau`, 'Name = "HexInput"');
 }
 
 for (const dropdownPath of [
@@ -322,15 +277,103 @@ for (const fontsPath of [
   assertIncludes(fontsPath, "Medium");
 }
 
+for (const draggablePath of [
+  "src/Utils/Draggable.luau",
+  "studio/AcrylicUI/Utils/Draggable.luau",
+]) {
+  assertIncludes(draggablePath, "Services.UserInputService:GetMouseLocation()");
+  assertIncludes(draggablePath, "Services.RunService.RenderStepped:Connect");
+  assertIncludes(draggablePath, "IsMouseButtonPressed");
+  assertIncludes(draggablePath, "SmartAlign.Resolve");
+}
+
+for (const devicePath of [
+  "src/Utils/Device.luau",
+  "studio/AcrylicUI/Utils/Device.luau",
+]) {
+  assertIncludes(devicePath, "camera.ViewportSize.X <= 1 or camera.ViewportSize.Y <= 1");
+}
+
+{
+  assertIncludes("src/Components/Tab.luau", "function Tab:Image");
+  assertIncludes("src/Components/ContentSection.luau", "function ContentSection:Image");
+  assertIncludes("src/init.luau", "MediaManager");
+
+  const imagePath = "src/Components/Image.luau";
+  assertIncludes(imagePath, "function Image:_UpdateHeight()");
+  assertIncludes(imagePath, "Enum.AspectType.FitWithinMaxSize");
+  assertIncludes(imagePath, "function Image:_ApplySource(source: string)");
+  assertIncludes(imagePath, "task.spawn(function()");
+  assertIncludes(imagePath, "if self._source ~= \"\" then");
+}
+
+{
+  const mediaPath = "src/Utils/MediaManager.luau";
+  assertIncludes(mediaPath, "local function isValidImageBody(body: any): boolean");
+  assertIncludes(mediaPath, "local function hashString(input: string): string");
+  assertIncludes(mediaPath, "bit32.bxor");
+  assertIncludes(mediaPath, "local map = loadMap()");
+  assertIncludes(mediaPath, "pcall(delfile, filePath)");
+}
+
+for (const uiRoot of ["src", "studio/AcrylicUI"]) {
+  assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.Shadow");
+  assertIncludes(`${uiRoot}/Utils/Create.luau`, 'pcall(Instance.new, "UIShadow")');
+  assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.Gradient");
+  assertIncludes(`${uiRoot}/Core/BaseComponent.luau`, "Create.Shadow");
+  assertIncludes(`${uiRoot}/Constants/Colors.luau`, "function Colors:OnThemeChanged");
+
+  const islandPath = `${uiRoot}/Components/DynamicIsland.luau`;
+  assertIncludes(islandPath, "function DynamicIsland:ShowStatus");
+  assertIncludes(islandPath, "function DynamicIsland:Collapse");
+  assertIncludes(islandPath, "function DynamicIsland:ApplyTheme");
+  assertIncludes(islandPath, "function DynamicIsland:DockTo");
+  assertIncludes(islandPath, "function DynamicIsland:Undock");
+  assertIncludes(islandPath, "function DynamicIsland:ReturnToTopCenter");
+  assertIncludes(islandPath, "function DynamicIsland:Configure");
+  assertIncludes(islandPath, "function DynamicIsland:SetRemainingTime");
+  assertIncludes(islandPath, "function DynamicIsland:GetPlaytime");
+  assertIncludes(islandPath, "formatPlaytimeChip");
+  assertIncludes(islandPath, "BorderStrokePosition.Inner");
+  assertIncludes(islandPath, "OnThemeChanged");
+  assertIncludes(islandPath, "SmartAlign.Resolve");
+  assertNotIncludes(islandPath, 'chosenEdge = "Bottom"');
+
+  const alignPath = `${uiRoot}/Utils/SmartAlign.luau`;
+  assertIncludes(alignPath, "function SmartAlign.Resolve");
+  assertIncludes(alignPath, "function SmartAlign.Hide");
+
+  const trackerPath = `${uiRoot}/Components/TrackerCard.luau`;
+  assertIncludes(trackerPath, "function TrackerCard:SetHeader");
+  assertIncludes(trackerPath, "function TrackerCard:SetStatus");
+  assertIncludes(trackerPath, "function TrackerCard:UpdateMetric");
+  assertIncludes(trackerPath, "function TrackerCard:SetFooter");
+  assertIncludes(trackerPath, "function TrackerCard:DockTo");
+  assertIncludes(trackerPath, "function TrackerCard:Undock");
+  assertIncludes(trackerPath, "SmartAlign.Resolve");
+  assertIncludes(trackerPath, "normalizeSideDockEdge");
+  assertIncludes(trackerPath, "function TrackerCard:ApplyTheme");
+  assertIncludes(trackerPath, "AmbientGlow");
+
+  assertIncludes(`${uiRoot}/init.luau`, "CreateDynamicIsland");
+  assertIncludes(`${uiRoot}/init.luau`, "CreateTrackerCard");
+}
+
+assertIncludes("studio/AcrylicStudioDemo.client.luau", "window:CreateTrackerCard");
+assertNotIncludes("studio/AcrylicStudioDemo.client.luau", "dashboardTab:TrackerCard");
+
+assertIncludes("src.lua.txt", '__modules["Components.DynamicIsland"]');
+assertIncludes("src.lua.txt", '__modules["Components.TrackerCard"]');
+assertIncludes("src.lua.txt", '__modules["Components.Bento"]');
+assertIncludes("src.lua.txt", '__modules["Components.Image"]');
+assertIncludes("src.lua.txt", '__modules["Utils.SmartAlign"]');
+assertIncludes("src.lua.txt", '__modules["Utils.MediaManager"]');
+assertNotIncludes("src.lua.txt", "require(script");
+
 for (const sizesPath of [
   "src/Constants/Sizes.luau",
   "studio/AcrylicUI/Constants/Sizes.luau",
 ]) {
-  assertIncludes(sizesPath, "ControlFrameRightInset = 5");
-  assertIncludes(sizesPath, "ControlFrameTop = 7");
-  assertIncludes(sizesPath, "ControlFrameButtonWidth = 31");
-  assertIncludes(sizesPath, "ControlFrameGap = 1");
-  assertIncludes(sizesPath, "ControlFrameHeight = 31");
   assertIncludes(sizesPath, "LabelCenterOffset = 10");
   assertIncludes(sizesPath, "Slider = {");
   assertIncludes(sizesPath, "LabelCenterOffset = 18");
@@ -364,22 +407,4 @@ for (const tweenPath of [
   assertIncludes(tweenPath, "pcall(function()");
   assertIncludes(tweenPath, "Services.TweenService:Create(instance, tweenInfo, properties)");
   assertIncludes(tweenPath, "if not tween then");
-}
-
-{
-  const imagePath = "src/Components/Image.luau";
-  assertIncludes(imagePath, "function Image:_UpdateHeight()");
-  assertIncludes(imagePath, "Enum.AspectType.FitWithinMaxSize");
-  assertIncludes(imagePath, "function Image:_ApplySource(source: string)");
-  assertIncludes(imagePath, "task.spawn(function()");
-  assertIncludes(imagePath, "if self._source ~= \"\" then");
-}
-
-{
-  const mediaPath = "src/Utils/MediaManager.luau";
-  assertIncludes(mediaPath, "local function isValidImageBody(body: any): boolean");
-  assertIncludes(mediaPath, "local function hashString(input: string): string");
-  assertIncludes(mediaPath, "bit32.bxor");
-  assertIncludes(mediaPath, "local map = loadMap()");
-  assertIncludes(mediaPath, "pcall(delfile, filePath)");
 }

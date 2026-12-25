@@ -20,6 +20,8 @@ export type TextBoxConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Inline: boolean?,
+    FullWidth: boolean?,
     Default: string?,
     Placeholder: string?,
     ClearOnFocus: boolean?,
@@ -31,10 +33,12 @@ export type TextBoxConfig = {
 function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
     config = config or {}
 
-    local name = config.Name or TextBoxDefaults.Name or "TextBox"
+    local name = if config.Name ~= nil then config.Name else (TextBoxDefaults.Name or "TextBox")
     local placeholder = config.Placeholder or TextBoxDefaults.Placeholder or "Enter text..."
     local description = Create.GetDescription(config)
     local hasDescription = description ~= nil
+    local inline = (config.Inline == true or config.FullWidth == true or name == "")
+        and not hasDescription
     local height = hasDescription
             and (TextBoxSizes.HeightWithDescription or CommonDefaults.HeightWithDescription or 50)
         or Sizes.TextBox.Height
@@ -59,6 +63,9 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         hasDescription,
         TextBoxSizes.LabelRightPadding or 190
     )
+    if inline then
+        self._label.Visible = false
+    end
 
     Create.Description(
         self._frame,
@@ -79,23 +86,36 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -(TextBoxSizes.IconRightOffset or 165), 0.5, 0),
         Size = UDim2.new(0, TextBoxSizes.IconSize or 18, 0, TextBoxSizes.IconSize or 18),
+        Visible = not inline,
         Parent = self._frame,
     })
-    Create.ApplyIcon(self._icon, nil, ComponentIcons.TextBox)
+    if not inline then
+        Create.ApplyIcon(self._icon, nil, ComponentIcons.TextBox)
+    else
+        self._icon.Visible = false
+    end
 
     self._container = Create.Instance("Frame", {
         Name = "TextBoxContainer",
-        BackgroundColor3 = Colors.Secondary,
-        BackgroundTransparency = CommonDefaults.ControlTransparency or 0.04,
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -(TextBoxSizes.InputRightOffset or 10), 0.5, 0),
+        BackgroundColor3 = Colors.SurfaceElevated or Colors.Secondary,
+        BackgroundTransparency = if inline then 1 else (CommonDefaults.ControlTransparency or 0.04),
+        AnchorPoint = if inline then Vector2.zero else Vector2.new(1, 0.5),
+        Position = if inline
+            then UDim2.fromOffset(0, 0)
+            else UDim2.new(1, -(TextBoxSizes.InputRightOffset or 10), 0.5, 0),
         BorderSizePixel = 0,
-        Size = UDim2.new(0, Sizes.TextBox.InputWidth, 0, TextBoxSizes.InputHeight or 26),
+        Size = if inline
+            then UDim2.fromScale(1, 1)
+            else UDim2.new(0, Sizes.TextBox.InputWidth, 0, TextBoxSizes.InputHeight or 26),
         Parent = self._frame,
     })
 
-    Create.Corner(self._container, Sizes.Corner.Medium)
-    self._stroke = Create.Stroke(self._container)
+    if inline then
+        self._stroke = self._frame:FindFirstChildOfClass("UIStroke")
+    else
+        Create.Corner(self._container, Sizes.Corner.Medium)
+        self._stroke = Create.Stroke(self._container)
+    end
 
     self._input = Create.Instance("TextBox", {
         Name = "Input",
@@ -107,14 +127,39 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Small,
-        Size = UDim2.new(1, -(TextBoxSizes.InputTextRightPadding or 16), 1, 0),
-        Position = UDim2.new(0, TextBoxSizes.InputTextPadding or 8, 0, 0),
+        TextSize = if inline then Fonts.Size.Normal else Fonts.Size.Small,
+        Size = if inline
+            then UDim2.new(1, -24, 1, 0)
+            else UDim2.new(1, -(TextBoxSizes.InputTextRightPadding or 16), 1, 0),
+        Position = if inline
+            then UDim2.new(0, 12, 0, 0)
+            else UDim2.new(0, TextBoxSizes.InputTextPadding or 8, 0, 0),
         ClearTextOnFocus = if config.ClearOnFocus == nil
             then (TextBoxDefaults.ClearOnFocus or false)
             else config.ClearOnFocus,
         Parent = self._container,
     })
+
+    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
+    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+
+    self:Connect(self._frame.MouseEnter, function()
+        if not self._blocked and not self._input:IsFocused() then
+            Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.AccentBorder or Colors.Border }, "Fast")
+            end
+        end
+    end)
+
+    self:Connect(self._frame.MouseLeave, function()
+        if not self._blocked and not self._input:IsFocused() then
+            Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+            end
+        end
+    end)
 
     self:Connect(self._input.Focused, function()
         if self._blocked then
@@ -122,18 +167,26 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
             return
         end
 
-        Tween.Create(self._container, { BackgroundTransparency = 0 }, "Fast")
-        Tween.Create(self._stroke, { Color = Colors.Accent }, "Fast")
+        if not inline then
+            Tween.Create(self._container, { BackgroundTransparency = 0 }, "Fast")
+        end
+        if self._stroke then
+            Tween.Create(self._stroke, { Color = Colors.Accent }, "Fast")
+        end
         Tween.Create(self._icon, { ImageColor3 = Colors.Text }, "Fast")
     end)
 
     self:Connect(self._input.FocusLost, function(enterPressed)
-        Tween.Create(
-            self._container,
-            { BackgroundTransparency = CommonDefaults.ControlTransparency or 0.04 },
-            "Fast"
-        )
-        Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+        if not inline then
+            Tween.Create(
+                self._container,
+                { BackgroundTransparency = CommonDefaults.ControlTransparency or 0.04 },
+                "Fast"
+            )
+        end
+        if self._stroke then
+            Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+        end
         Tween.Create(self._icon, { ImageColor3 = Colors.TextDark }, "Fast")
 
         if self._numbersOnly then

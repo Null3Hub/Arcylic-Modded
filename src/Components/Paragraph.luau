@@ -3,6 +3,7 @@ local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
 local Fonts = require(script.Parent.Parent.Constants.Fonts)
 local Defaults = require(script.Parent.Parent.Constants.Defaults)
+local Icons = require(script.Parent.Parent.Constants.Icons)
 local BaseComponent = require(script.Parent.Parent.Core.BaseComponent)
 
 local Paragraph = {}
@@ -25,18 +26,61 @@ function Paragraph.new(parent: Instance, config)
         or ParagraphDefaults.Content
         or "Description text here."
 
-    Create.Padding(self._frame, 10, 10, 10, 10)
+    local bodyFrame = Create.Instance("Frame", {
+        Name = "Body",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        ZIndex = self._frame.ZIndex,
+        Parent = self._frame,
+    })
+
+    Create.Padding(bodyFrame, 10, 10, 12, 12)
+
+    local iconName = config and config.Icon
+    if iconName ~= nil then
+        local imgIcon = Create.Instance("ImageLabel", {
+            Name = "Icon",
+            BackgroundTransparency = 1,
+            ImageColor3 = Colors.TextDark,
+            Position = UDim2.new(0, 0, 0, 2),
+            Size = UDim2.new(0, 16, 0, 16),
+            Parent = bodyFrame,
+        })
+        Create.ApplyIcon(imgIcon, iconName, Icons.Notification and Icons.Notification.Default)
+    else
+        local infoBadge = Create.Instance("Frame", {
+            Name = "InfoBadge",
+            BackgroundColor3 = Colors.TextDark,
+            BorderSizePixel = 0,
+            Position = UDim2.new(0, 0, 0, 2),
+            Size = UDim2.new(0, 16, 0, 16),
+            Parent = bodyFrame,
+        })
+        Create.Corner(infoBadge, Sizes.Corner.Full or 100)
+        Create.Instance("TextLabel", {
+            Name = "InfoGlyph",
+            FontFace = Fonts.Bold,
+            Text = "i",
+            TextColor3 = Colors.Canvas or Colors.Background,
+            TextSize = 11,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Parent = infoBadge,
+        })
+    end
 
     self._title = Create.Instance("TextLabel", {
         Name = "Title",
-        FontFace = Fonts.Regular,
+        FontFace = Fonts.Bold,
         TextColor3 = Colors.Text,
         Text = title,
         TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1,
         TextSize = Fonts.Size.Normal,
-        Size = UDim2.new(1, 0, 0, Sizes.Paragraph.TitleHeight or 20),
-        Parent = self._frame,
+        Position = UDim2.new(0, 24, 0, 0),
+        Size = UDim2.new(1, -24, 0, Sizes.Paragraph.TitleHeight or 20),
+        Parent = bodyFrame,
     })
 
     self._content = Create.Instance("TextLabel", {
@@ -48,10 +92,10 @@ function Paragraph.new(parent: Instance, config)
         TextWrapped = true,
         BackgroundTransparency = 1,
         TextSize = Fonts.Size.Small,
-        Position = UDim2.new(0, 0, 0, Sizes.Paragraph.ContentTop or 22),
-        Size = UDim2.new(1, 0, 0, 0),
+        Position = UDim2.new(0, 24, 0, Sizes.Paragraph.ContentTop or 22),
+        Size = UDim2.new(1, -24, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
-        Parent = self._frame,
+        Parent = bodyFrame,
     })
 
     return self

@@ -32,11 +32,13 @@ function Section.new(window, name: string)
 
     Create.ListLayout(self._frame, Sizes.Section.LayoutPadding or 2)
 
-    -- Header container
+    -- Header container (minimal divider label in compact icon rail)
+    local hasTitle = type(name) == "string" and name ~= ""
     local header = Create.Instance("Frame", {
         Name = "Header",
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, Sizes.Section.HeaderHeight or 25),
+        Size = UDim2.new(1, 0, 0, hasTitle and (Sizes.Section.HeaderHeight or 18) or 0),
+        Visible = hasTitle,
         LayoutOrder = 0,
         Parent = self._frame,
     })
@@ -55,29 +57,31 @@ function Section.new(window, name: string)
     -- Label
     local label = Create.Instance("TextLabel", {
         Name = "Label",
-        FontFace = Fonts.Regular,
-        TextColor3 = Colors.TextDark,
-        Text = name,
-        TextXAlignment = Enum.TextXAlignment.Left,
+        FontFace = Fonts.Medium,
+        TextColor3 = Colors.TextFade,
+        Text = string.upper(tostring(name or "")),
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, Sizes.Section.LabelLeft or 5, 0, 0),
-        TextSize = Fonts.Size.Small,
-        Size = UDim2.new(1, -(Sizes.Section.LabelRightPadding or 25), 1, 0),
+        Position = UDim2.new(0, 4, 0, 0),
+        TextSize = 9,
+        Size = UDim2.new(1, -8, 1, 0),
         Parent = header,
     })
 
-    -- Arrow
+    -- Hidden arrow preserved for layout compatibility
     local arrow = Create.Instance("ImageButton", {
         Name = "Arrow",
         ImageColor3 = Colors.TextDark,
         BackgroundTransparency = 1,
+        Visible = false,
         Position = UDim2.new(
             1,
-            -(Sizes.Section.ArrowRightOffset or 20),
+            -(Sizes.Section.ArrowRightOffset or 14),
             0.5,
-            -(Sizes.Section.ArrowVerticalOffset or 7)
+            -(Sizes.Section.ArrowVerticalOffset or 6)
         ),
-        Size = UDim2.new(0, Sizes.Section.ArrowSize or 15, 0, Sizes.Section.ArrowSize or 15),
+        Size = UDim2.new(0, Sizes.Section.ArrowSize or 12, 0, Sizes.Section.ArrowSize or 12),
         Rotation = 0,
         Parent = header,
     })
@@ -94,8 +98,9 @@ function Section.new(window, name: string)
         Parent = self._frame,
     })
 
-    Create.ListLayout(self._tabsContainer, Sizes.Section.LayoutPadding or 2)
-    Create.Padding(self._tabsContainer, 2, 2, Sizes.Section.TabsIndent or 15, 0)
+    local tabsLayout = Create.ListLayout(self._tabsContainer, Sizes.Section.LayoutPadding or 6)
+    tabsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    Create.Padding(self._tabsContainer, 2, 4, 0, 0)
 
     local expanded = true
     local function toggle()
