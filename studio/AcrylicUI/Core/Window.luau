@@ -198,21 +198,15 @@ local function ResolveWindowSizes(requestedSize, clampToViewport)
     local maxWidth = Sizes.MaxWindow.Width
     local maxHeight = Sizes.MaxWindow.Height
 
-    if clampToViewport then
+    if clampToViewport and not Device.IsCompactViewport() then
         local viewport = Device.GetViewportSize()
-        local margin = Device.IsMobile() and (WindowChromeSizes.MobileViewportMargin or 24)
-            or (WindowChromeSizes.DesktopViewportMargin or 40)
+        local margin = WindowChromeSizes.DesktopViewportMargin or 40
         maxWidth = math.max(WindowChromeSizes.MinMobileWidth or 320, viewport.X - margin)
         maxHeight = math.max(WindowChromeSizes.MinMobileHeight or 240, viewport.Y - margin)
     end
 
     local defaultWidth = requestedSize and requestedSize.Width or Sizes.Window.Width
     local defaultHeight = requestedSize and requestedSize.Height or Sizes.Window.Height
-
-    if Device.IsMobile() then
-        defaultWidth = math.min(defaultWidth, maxWidth)
-        defaultHeight = math.min(defaultHeight, maxHeight)
-    end
 
     local minWidth = math.min(Sizes.MinWindow.Width, maxWidth)
     local minHeight = math.min(Sizes.MinWindow.Height, maxHeight)
@@ -285,7 +279,12 @@ function Window.new(config: WindowConfig?)
     self._connections = {}
     self._currentTab = nil
     self._originalHeight = self._size.Height
+    self._baseScale = 1
     self._visAnimToken = 0
+    self._isAnimatingClose = false
+    self._restorePos = nil
+    self._minimizeHiddenChildren = {}
+    self._cameraViewportConn = nil
     self._autoSave = false
     self._autoSaveThreadRunning = false
     self._currentConfig = CONFIG_DEFAULT_NAME
@@ -301,6 +300,9 @@ function Window.new(config: WindowConfig?)
     if Device.IsMobile() then
         self:_SetupMobileToggle()
     end
+
+    self:_UpdateViewportLayout(true)
+    self:_SetupViewportWatcher()
 
     if self._autoLoad then
         self:ApplyAutoLoad()
@@ -432,63 +434,63 @@ function Window:_CreateGui()
         Parent = self._container,
     })
 
-    -- Top-left user avatar + welcome text block
-    local localPlayer = Services.Players.LocalPlayer
-    local resolvedSubtitle = self._subtitle or (localPlayer and localPlayer.Name) or self._title
+    -- Smooth fade veil used during minimize/restore transitions
+    self._minimizeVeil = Create.Instance("Frame", {
+        Name = "MinimizeVeil",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        Visible = false,
+        Active = false,
+        ZIndex = (WindowLayers.ResizeHandle or 1000) + 2,
+        Parent = self._container,
+    })
+    Create.Corner(self._minimizeVeil, Sizes.Corner.Window)
 
-    local avatarHolder = Create.Instance("Frame", {
-        Name = "HeaderAvatarFrame",
+    -- Top-left library logo icon + library title block
+    local resolvedSubtitle = self._subtitle or "acrylic.library"
+
+    local logoHolder = Create.Instance("Frame", {
+        Name = "HeaderLogoFrame",
         BackgroundColor3 = Colors.Secondary,
         BackgroundTransparency = 0.05,
         BorderSizePixel = 0,
-        Position = UDim2.new(0, 14, 0, 10),
-        Size = UDim2.new(0, 36, 0, 36),
+        Position = UDim2.new(0, 14, 0, 11),
+        Size = UDim2.new(0, 34, 0, 34),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
         Parent = self._container,
     })
-    Create.Corner(avatarHolder, Sizes.Corner.Full)
-    Create.Stroke(avatarHolder, Colors.Border, 0.1, 1.5)
+    Create.Corner(logoHolder, Sizes.Corner.Large or 10)
+    Create.Stroke(logoHolder, Colors.Border, 0.12, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
 
     self._logoIcon = Create.Instance("ImageLabel", {
-        Name = "HeaderAvatar",
+        Name = "HeaderLogo",
         BackgroundTransparency = 1,
         Image = "",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.new(1, -2, 1, -2),
-        ScaleType = Enum.ScaleType.Crop,
+        Size = UDim2.new(1, -10, 1, -10),
+        ScaleType = Enum.ScaleType.Fit,
         ZIndex = (WindowLayers.TopBarControls or 6) + 2,
-        Parent = avatarHolder,
+        Parent = logoHolder,
     })
-    Create.Corner(self._logoIcon, Sizes.Corner.Full)
     Create.ApplyIcon(self._logoIcon, self._logo)
-
-    if localPlayer then
-        task.spawn(function()
-            local ok, thumbnail = pcall(function()
-                return Services.Players:GetUserThumbnailAsync(
-                    localPlayer.UserId,
-                    Enum.ThumbnailType.HeadShot,
-                    Enum.ThumbnailSize.Size48x48
-                )
-            end)
-            if ok and thumbnail ~= "" and self._logoIcon and self._logoIcon.Parent then
-                self._logoIcon.Image = thumbnail
-            end
-        end)
-    end
 
     self._welcomeLabel = Create.Instance("TextLabel", {
         Name = "WelcomeLabel",
         FontFace = Fonts.Bold,
         TextColor3 = Colors.Text,
-        Text = self._welcomeText,
+        Text = self._title,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 58, 0, 10),
+        Position = UDim2.new(0, 56, 0, 11),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextSize = 14,
-        Size = UDim2.new(0, 110, 0, 18),
+        Size = UDim2.new(0, 112, 0, 18),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
         Parent = self._container,
     })
@@ -499,11 +501,11 @@ function Window:_CreateGui()
         TextColor3 = Colors.TextDark,
         Text = resolvedSubtitle,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 58, 0, 29),
+        Position = UDim2.new(0, 56, 0, 29),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextSize = 11,
-        Size = UDim2.new(0, 110, 0, 15),
+        Size = UDim2.new(0, 112, 0, 15),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
         Parent = self._container,
     })
@@ -859,30 +861,34 @@ function Window:_CreateWindowControls()
         Tween.Create(closeBtn, { ImageColor3 = Colors.TextDark }, "Fast")
     end)
 
-    -- Resize handle
-    self._resizeBtn = Create.Instance("ImageButton", {
-        Name = "Resize",
-        Active = true,
-        ImageColor3 = Colors.ResizeHandle,
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(
-            1,
-            -(WindowChromeSizes.ResizeOffset or 5),
-            1,
-            -(WindowChromeSizes.ResizeOffset or 5)
-        ),
-        Size = UDim2.new(
-            0,
-            WindowChromeSizes.ResizeWidth or 62,
-            0,
-            WindowChromeSizes.ResizeHeight or 60
-        ),
-        BorderSizePixel = 0,
-        ZIndex = WindowLayers.ResizeHandle or 1000,
-        Parent = self._container,
-    })
-    Create.ApplyIcon(self._resizeBtn, nil, WindowIcons.Resize)
+    -- Resize handle (hidden on mobile devices)
+    if not Device.IsMobile() then
+        self._resizeBtn = Create.Instance("ImageButton", {
+            Name = "Resize",
+            Active = true,
+            ImageColor3 = Colors.ResizeHandle,
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(
+                1,
+                -(WindowChromeSizes.ResizeOffset or 5),
+                1,
+                -(WindowChromeSizes.ResizeOffset or 5)
+            ),
+            Size = UDim2.new(
+                0,
+                WindowChromeSizes.ResizeWidth or 62,
+                0,
+                WindowChromeSizes.ResizeHeight or 60
+            ),
+            BorderSizePixel = 0,
+            ZIndex = WindowLayers.ResizeHandle or 1000,
+            Parent = self._container,
+        })
+        Create.ApplyIcon(self._resizeBtn, nil, WindowIcons.Resize)
+    else
+        self._resizeBtn = nil
+    end
 
     local function createDockGuide(
         name: string,
@@ -984,6 +990,26 @@ function Window:_CreateContentArea()
     railLayout.VerticalAlignment = Enum.VerticalAlignment.Center
     Create.Padding(self._sectionsContainer, 6, 8, 0, 0)
 
+    local function syncRailAlignment()
+        if not self._sectionsContainer or not self._sectionsContainer.Parent then
+            return
+        end
+        local viewH = self._sectionsContainer.AbsoluteSize.Y
+        local contentH = railLayout.AbsoluteContentSize.Y + 14
+        railLayout.VerticalAlignment = if viewH > 0 and contentH > viewH
+            then Enum.VerticalAlignment.Top
+            else Enum.VerticalAlignment.Center
+    end
+    table.insert(
+        self._connections,
+        railLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncRailAlignment)
+    )
+    table.insert(
+        self._connections,
+        self._sectionsContainer:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncRailAlignment)
+    )
+    task.defer(syncRailAlignment)
+
     -- Inset rounded content canvas (offset Y=2 keeps top border unclipped inside MainContent)
     self._contentCanvas = Create.Instance("Frame", {
         Name = "ContentCanvas",
@@ -1044,6 +1070,10 @@ function Window:_CreateContentArea()
 end
 
 function Window:_SetupResize()
+    if not self._resizeBtn then
+        return
+    end
+
     local resizing = false
     local startSize, startInput, lastPos
 
@@ -1197,6 +1227,143 @@ function Window:SetMagneticGuide(edge: ("Top" | "Left" | "Right")?, captured: bo
     )
 end
 
+function Window:GetScale(): number
+    return self._baseScale or 1
+end
+
+function Window:_ComputeViewportScale(): (number, number, number, number)
+    local viewport = Device.GetViewportSize()
+    local isCompact = viewport.X < 960 or viewport.Y < 600
+    local isLandscapeCompact = isCompact and viewport.X > viewport.Y
+    local marginX = if isLandscapeCompact then 24 elseif isCompact then 14 else 24
+    local topMargin = if isCompact then 48 else 24
+    local bottomMargin = if isCompact then 16 else 24
+
+    local availW = math.max(220, viewport.X - marginX * 2)
+    local availH = math.max(180, viewport.Y - topMargin - bottomMargin)
+
+    local scaleX = availW / math.max(1, self._size.Width)
+    local scaleY = availH / math.max(1, self._size.Height)
+    local fitScale = math.clamp(math.min(1, scaleX, scaleY), 0.35, 1)
+    return fitScale, marginX, topMargin, bottomMargin
+end
+
+function Window:_UpdateViewportLayout(recenter: boolean?)
+    if self._destroyed or not self._container or not self._container.Parent then
+        return
+    end
+
+    local viewport = Device.GetViewportSize()
+    local fitScale, marginX, topMargin, bottomMargin = self:_ComputeViewportScale()
+    local prevScale = self._baseScale or 1
+    self._baseScale = fitScale
+
+    if self._containerScale and self._visible and not self._isAnimatingClose then
+        self._containerScale.Scale = fitScale
+    end
+
+    local isMobile = Device.IsMobile()
+    if self._resizeBtn then
+        self._resizeBtn.Visible = not isMobile
+    end
+    if isMobile and not self._mobileToggle then
+        self:_SetupMobileToggle()
+        if self._mobileToggle then
+            self._mobileToggle.Visible = self._minimized
+        end
+    end
+
+    if self._mobileToggle then
+        local isCompact = viewport.X < 960 or viewport.Y < 600
+        local isLandscapeCompact = isCompact and viewport.X > viewport.Y
+        local toggleSize = if isCompact then 40 else (WindowChromeSizes.MobileToggleSize or 50)
+        local toggleX = if isLandscapeCompact then 54 else (WindowChromeSizes.MobileToggleX or 15)
+        self._mobileToggle.Size = UDim2.fromOffset(toggleSize, toggleSize)
+        self._mobileToggle.Position = UDim2.new(0, toggleX, 0.3, 0)
+    end
+
+    local scaledW = math.round(self._size.Width * fitScale)
+    local scaledH = math.round(self._size.Height * fitScale)
+
+    if recenter or math.abs(fitScale - prevScale) > 0.01 then
+        local centerX = math.round((viewport.X - scaledW) * 0.5)
+        local centerY =
+            math.round(topMargin + (viewport.Y - topMargin - bottomMargin - scaledH) * 0.5)
+        local finalX =
+            math.clamp(centerX, marginX, math.max(marginX, viewport.X - scaledW - marginX))
+        local finalY =
+            math.clamp(centerY, topMargin, math.max(topMargin, viewport.Y - scaledH - bottomMargin))
+        local targetPos = UDim2.fromOffset(finalX, finalY)
+        self._container.Position = targetPos
+        if self._restorePos then
+            self._restorePos = targetPos
+        end
+    else
+        local curPos = self._container.Position
+        local parentSize = if self._screenGui and self._screenGui.AbsoluteSize.X > 0
+            then self._screenGui.AbsoluteSize
+            else viewport
+        local curX = curPos.X.Scale * parentSize.X + curPos.X.Offset
+        local curY = curPos.Y.Scale * parentSize.Y + curPos.Y.Offset
+        local clampedX =
+            math.clamp(curX, marginX, math.max(marginX, viewport.X - scaledW - marginX))
+        local clampedY =
+            math.clamp(curY, topMargin, math.max(topMargin, viewport.Y - scaledH - bottomMargin))
+        if math.abs(clampedX - curX) >= 1 or math.abs(clampedY - curY) >= 1 then
+            self._container.Position = UDim2.fromOffset(math.round(clampedX), math.round(clampedY))
+        end
+    end
+
+    if self._trackerCard and type(self._trackerCard.SyncDockedLayout) == "function" then
+        self._trackerCard:SyncDockedLayout()
+    end
+end
+
+function Window:_SetupViewportWatcher()
+    local function bindCamera(cam: Camera?)
+        if self._cameraViewportConn then
+            self._cameraViewportConn:Disconnect()
+            self._cameraViewportConn = nil
+        end
+        if cam then
+            self._cameraViewportConn = cam:GetPropertyChangedSignal("ViewportSize")
+                :Connect(function()
+                    self:_UpdateViewportLayout(true)
+                end)
+        end
+    end
+
+    bindCamera(workspace.CurrentCamera)
+    table.insert(
+        self._connections,
+        workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+            bindCamera(workspace.CurrentCamera)
+            self:_UpdateViewportLayout(true)
+        end)
+    )
+
+    if self._screenGui then
+        table.insert(
+            self._connections,
+            self._screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                self:_UpdateViewportLayout(true)
+            end)
+        )
+    end
+end
+
+function Window:_RestoreMinimizeHiddenChildren()
+    if not self._minimizeHiddenChildren then
+        return
+    end
+    for _, child in ipairs(self._minimizeHiddenChildren) do
+        if child and child.Parent then
+            child.Visible = true
+        end
+    end
+    table.clear(self._minimizeHiddenChildren)
+end
+
 function Window:_SetOpenState(shouldShow: boolean)
     if self._destroyed or not self._container or not self._container.Parent then
         return
@@ -1220,35 +1387,136 @@ function Window:_SetOpenState(shouldShow: boolean)
         self._mobileToggle.Visible = isClosing
     end
 
+    local baseScale = self._baseScale or 1
+    local width = self._size.Width
+    local height = self._size.Height
+
+    local function offsetForScale(basePos: UDim2, scale: number, liftY: number): UDim2
+        local dx = math.floor(width * (baseScale - scale) * 0.5 + 0.5)
+        local dy = math.floor(height * (baseScale - scale) * 0.5 + 0.5) + liftY
+        return UDim2.new(
+            basePos.X.Scale,
+            basePos.X.Offset + dx,
+            basePos.Y.Scale,
+            basePos.Y.Offset + dy
+        )
+    end
+
     if isClosing then
+        if not self._isAnimatingClose then
+            self._restorePos = self._container.Position
+        end
+        self._isAnimatingClose = true
+
+        local basePos = self._restorePos or self._container.Position
+        local targetScale = baseScale * 0.86
+        local closedPos = offsetForScale(basePos, targetScale, math.round(-24 * baseScale))
+
+        if self._minimizeVeil then
+            self._minimizeVeil.BackgroundColor3 = Colors.Background
+            self._minimizeVeil.BackgroundTransparency = 1
+            self._minimizeVeil.Visible = true
+            Tween.Create(
+                self._minimizeVeil,
+                { BackgroundTransparency = 0.04 },
+                0.13,
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.In
+            )
+        end
+
         if self._containerScale then
             Tween.Create(
                 self._containerScale,
-                { Scale = 0.88 },
-                "Fast",
-                Enum.EasingStyle.Quart,
-                Enum.EasingDirection.Out
+                { Scale = targetScale },
+                0.28,
+                Enum.EasingStyle.Quint,
+                Enum.EasingDirection.InOut
             )
-        end
-        if self._shadow then
-            Tween.Create(self._shadow, { ImageTransparency = 1 }, "Fast")
         end
         Tween.Create(
             self._container,
-            { BackgroundTransparency = 1 },
-            "Fast",
-            Enum.EasingStyle.Quart,
-            Enum.EasingDirection.Out
+            { Position = closedPos },
+            0.28,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.InOut
         )
+        if self._shadow then
+            Tween.Create(
+                self._shadow,
+                { ImageTransparency = 1 },
+                0.2,
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.Out
+            )
+        end
+        if self._containerStroke then
+            Tween.Create(
+                self._containerStroke,
+                { Transparency = 1 },
+                0.24,
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.In
+            )
+        end
 
-        task.delay(0.16, function()
+        -- Stage 2: once the veil dissolves internal elements, fade the clean card out smoothly
+        task.delay(0.13, function()
+            if self._destroyed or self._visAnimToken ~= token or self._visible then
+                return
+            end
+
+            self:_RestoreMinimizeHiddenChildren()
+            for _, child in ipairs(self._container:GetChildren()) do
+                if
+                    child:IsA("GuiObject")
+                    and child ~= self._shadow
+                    and child ~= self._minimizeVeil
+                    and child.Visible
+                then
+                    child.Visible = false
+                    table.insert(self._minimizeHiddenChildren, child)
+                end
+            end
+
+            Tween.Create(
+                self._container,
+                { BackgroundTransparency = 1 },
+                0.15,
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.Out
+            )
+            if self._minimizeVeil then
+                Tween.Create(
+                    self._minimizeVeil,
+                    { BackgroundTransparency = 1 },
+                    0.15,
+                    Enum.EasingStyle.Quad,
+                    Enum.EasingDirection.Out
+                )
+            end
+        end)
+
+        task.delay(0.29, function()
             if not self._destroyed and self._visAnimToken == token and not self._visible then
+                self._isAnimatingClose = false
                 if self._container and self._container.Parent then
                     self._container.Visible = false
                     self._container.BackgroundTransparency = 0.02
+                    if self._restorePos then
+                        self._container.Position = self._restorePos
+                    end
+                end
+                self:_RestoreMinimizeHiddenChildren()
+                if self._minimizeVeil then
+                    self._minimizeVeil.Visible = false
+                    self._minimizeVeil.BackgroundTransparency = 1
                 end
                 if self._containerScale then
-                    self._containerScale.Scale = 1
+                    self._containerScale.Scale = self._baseScale or 1
+                end
+                if self._containerStroke then
+                    self._containerStroke.Transparency = 0.15
                 end
                 if self._shadow then
                     self._shadow.ImageTransparency = 0.55
@@ -1256,34 +1524,79 @@ function Window:_SetOpenState(shouldShow: boolean)
             end
         end)
     else
+        local targetPos = self._restorePos or self._container.Position
+        self._restorePos = nil
+        self._isAnimatingClose = false
+        self:_RestoreMinimizeHiddenChildren()
+
+        local startScale = baseScale * 0.88
+        local startPos = offsetForScale(targetPos, startScale, math.round(-18 * baseScale))
+
+        self._container.Position = startPos
         self._container.Visible = true
-        self._container.BackgroundTransparency = 0.25
+        self._container.BackgroundTransparency = 0.35
         if self._containerScale then
-            self._containerScale.Scale = 0.9
+            self._containerScale.Scale = startScale
+        end
+        if self._containerStroke then
+            self._containerStroke.Transparency = 0.85
         end
         if self._shadow then
             self._shadow.ImageTransparency = 1
         end
+        if self._minimizeVeil then
+            self._minimizeVeil.BackgroundColor3 = Colors.Background
+            self._minimizeVeil.BackgroundTransparency = 0.14
+            self._minimizeVeil.Visible = true
+            Tween.Create(
+                self._minimizeVeil,
+                { BackgroundTransparency = 1 },
+                0.24,
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.Out
+            )
+        end
 
-        Tween.Create(
-            self._container,
-            { BackgroundTransparency = 0.02 },
-            "Normal",
-            Enum.EasingStyle.Exponential,
-            Enum.EasingDirection.Out
-        )
+        Tween.Create(self._container, {
+            BackgroundTransparency = 0.02,
+            Position = targetPos,
+        }, 0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         if self._containerScale then
             Tween.Create(
                 self._containerScale,
-                { Scale = 1 },
-                "Normal",
-                Enum.EasingStyle.Back,
+                { Scale = baseScale },
+                0.36,
+                Enum.EasingStyle.Quint,
+                Enum.EasingDirection.Out
+            )
+        end
+        if self._containerStroke then
+            Tween.Create(
+                self._containerStroke,
+                { Transparency = 0.15 },
+                0.28,
+                Enum.EasingStyle.Quad,
                 Enum.EasingDirection.Out
             )
         end
         if self._shadow then
-            Tween.Create(self._shadow, { ImageTransparency = 0.55 }, "Normal")
+            Tween.Create(
+                self._shadow,
+                { ImageTransparency = 0.55 },
+                0.3,
+                Enum.EasingStyle.Quad,
+                Enum.EasingDirection.Out
+            )
         end
+
+        task.delay(0.25, function()
+            if not self._destroyed and self._visAnimToken == token and self._visible then
+                if self._minimizeVeil then
+                    self._minimizeVeil.Visible = false
+                    self._minimizeVeil.BackgroundTransparency = 1
+                end
+            end
+        end)
     end
 end
 
@@ -1335,6 +1648,7 @@ function Window:_SetupMobileToggle()
         Parent = self._screenGui,
     })
     Create.ApplyIcon(self._mobileToggle, nil, WindowIcons.MobileToggle)
+    self._mobileToggle.Visible = self._minimized
 
     Create.Corner(self._mobileToggle, WindowChromeSizes.MobileToggleCorner or 25)
     Create.Stroke(self._mobileToggle)
@@ -2055,6 +2369,11 @@ function Window:Destroy()
         end
     end
     table.clear(self._connections)
+
+    if self._cameraViewportConn then
+        self._cameraViewportConn:Disconnect()
+        self._cameraViewportConn = nil
+    end
 
     if self._dragConnection then
         self._dragConnection.Disconnect()

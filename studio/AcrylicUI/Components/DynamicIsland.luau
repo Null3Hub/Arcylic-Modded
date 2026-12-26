@@ -407,17 +407,40 @@ function DynamicIsland:_GetParentAbsPos(): Vector2
     return Vector2.zero
 end
 
+function DynamicIsland:_ComputeViewportScale(): number
+    local viewport = self:_GetViewportSize()
+    if viewport.X >= 960 and viewport.Y >= 600 then
+        return 1
+    end
+    -- Keep clear of Roblox top-left Menu/Chat controls (~180px) and right screen edge
+    local maxVisualW = math.max(180, viewport.X - 240)
+    local scaleW = maxVisualW / math.max(1, self._baseWidth)
+    local scaleH = (viewport.Y - 40) / 560
+    return math.clamp(math.min(1, scaleW, scaleH), 0.48, 0.84)
+end
+
+function DynamicIsland:_ApplyViewportScale(): number
+    local nextScale = self:_ComputeViewportScale()
+    self._baseScale = nextScale
+    if self._islandScale then
+        self._islandScale.Scale = nextScale
+    end
+    return nextScale
+end
+
 function DynamicIsland:_ResolveWidth(forWindow: any?): number
     local viewport = self:_GetViewportSize()
     local minWidth = IslandSizes.MinWidth or 320
+    local scale = self._baseScale or self:_ComputeViewportScale()
     local margin = WindowChromeSizes.DesktopViewportMargin or 40
-    local maxAllowed = math.max(minWidth, viewport.X - margin)
+    local maxAllowed = math.max(minWidth, math.floor((viewport.X - margin) / math.max(0.25, scale)))
 
     local targetWin = forWindow or self._dockedWindow
     if targetWin and targetWin._container and targetWin._container.Parent then
         local winWidth = targetWin._container.AbsoluteSize.X
-        if winWidth > minWidth then
-            maxAllowed = math.min(maxAllowed, winWidth - 20)
+        local winAllowed = math.floor((winWidth - 16) / math.max(0.25, scale))
+        if winAllowed > minWidth then
+            maxAllowed = math.min(maxAllowed, winAllowed)
         end
     end
 
@@ -425,10 +448,15 @@ function DynamicIsland:_ResolveWidth(forWindow: any?): number
 end
 
 function DynamicIsland:_GetCurrentHeight(): number
-    if self._island and self._island.Parent and self._island.AbsoluteSize.Y > 0 then
-        return self._island.AbsoluteSize.Y
+    if self._island and self._island.Parent and self._island.Size.Y.Offset > 0 then
+        return self._island.Size.Y.Offset
     end
     return self._compactHeight
+end
+
+function DynamicIsland:_GetRenderedSize(rawWidth: number, rawHeight: number): (number, number)
+    local scale = self._baseScale or 1
+    return math.round(rawWidth * scale), math.round(rawHeight * scale)
 end
 
 function DynamicIsland:_ClampFreePosition(
@@ -438,15 +466,22 @@ function DynamicIsland:_ClampFreePosition(
     height: number
 ): (number, number)
     local viewport = self:_GetViewportSize()
-    local maxX = math.max(8, viewport.X - width - 8)
-    local maxY = math.max(8, viewport.Y - height - 8)
+    local renderedW, renderedH = self:_GetRenderedSize(width, height)
+    local maxX = math.max(8, viewport.X - renderedW - 8)
+    local maxY = math.max(8, viewport.Y - renderedH - 8)
     return math.clamp(x, 8, maxX), math.clamp(y, 8, maxY)
 end
 
 function DynamicIsland:_GetDefaultPosition(width: number): (number, number)
     local viewport = self:_GetViewportSize()
-    local x = math.round((viewport.X - width) * 0.5)
-    local y = IslandSizes.TopOffset or 12
+    local renderedW, _ = self:_GetRenderedSize(width, self._compactHeight)
+    local isCompact = viewport.X < 960 or viewport.Y < 600
+    local x = math.round((viewport.X - renderedW) * 0.5)
+    if isCompact then
+        local safeLeft = math.min(184, math.max(8, viewport.X - renderedW - 12))
+        x = math.max(x, safeLeft)
+    end
+    local y = if isCompact then 8 else (IslandSizes.TopOffset or 12)
     return self:_ClampFreePosition(x, y, width, self._compactHeight)
 end
 
@@ -464,9 +499,10 @@ function DynamicIsland:_GetSlotPosition(
     local winLeft = container.AbsolutePosition.X - parentAbs.X
     local winTop = container.AbsolutePosition.Y - parentAbs.Y
     local winW = container.AbsoluteSize.X
+    local renderedW, renderedH = self:_GetRenderedSize(width, self._compactHeight)
 
-    local dockX = winLeft + math.round((winW - width) * 0.5)
-    local dockY = math.max(6, winTop - self._compactHeight - self._magneticGap)
+    local dockX = winLeft + math.round((winW - renderedW) * 0.5)
+    local dockY = math.max(6, winTop - renderedH - self._magneticGap)
 
     return Vector2.new(dockX, dockY)
 end
@@ -490,8 +526,9 @@ function DynamicIsland:_EvaluateMagneticZone(
     local parentAbs = self:_GetParentAbsPos()
     local winLeft = container.AbsolutePosition.X - parentAbs.X
     local winW = container.AbsoluteSize.X
+    local renderedW, _ = self:_GetRenderedSize(width, self._compactHeight)
 
-    local islandCenterX = candidateX + width * 0.5
+    local islandCenterX = candidateX + renderedW * 0.5
     local winCenterX = winLeft + winW * 0.5
     local horizOffset = math.abs(islandCenterX - winCenterX)
 
@@ -578,6 +615,7 @@ end
 
 function DynamicIsland:_BuildGui()
     local baseZ = IslandLayers.Container or 3000
+    self._baseScale = self:_ComputeViewportScale()
     local resolvedWidth = self:_ResolveWidth()
     local initX, initY = self:_GetDefaultPosition(resolvedWidth)
 
@@ -606,7 +644,7 @@ function DynamicIsland:_BuildGui()
         Rotation = 90,
     })
     self._islandScale = Create.Instance("UIScale", {
-        Scale = 1,
+        Scale = self._baseScale or 1,
         Parent = self._island,
     })
     self._shadow = Create.Shadow(self._island, {
@@ -1013,38 +1051,45 @@ function DynamicIsland:_BuildGui()
         Parent = metricsRow,
     })
 
-    -- Responsive viewport clamping
+    -- Responsive viewport scaling & clamping
+    local function handleViewportChange()
+        if self._destroyed or not self._island or not self._island.Parent then
+            return
+        end
+        self:_ApplyViewportScale()
+        if self._dockedWindow and self._dockedEdge then
+            self:_SyncToDockedWindow(false)
+            return
+        end
+
+        local nextWidth = self:_ResolveWidth()
+        local nextH = if self._expanded then self._island.Size.Y.Offset else self._compactHeight
+        self._island.Size = UDim2.fromOffset(nextWidth, nextH)
+        if not self._hasCustomPosition then
+            local defX, defY = self:_GetDefaultPosition(nextWidth)
+            self._island.Position = UDim2.fromOffset(defX, defY)
+        else
+            local clampedX, clampedY = self:_ClampFreePosition(
+                self._island.Position.X.Offset,
+                self._island.Position.Y.Offset,
+                nextWidth,
+                nextH
+            )
+            self._island.Position = UDim2.fromOffset(clampedX, clampedY)
+        end
+    end
+
     local camera = workspace.CurrentCamera
     if camera then
         table.insert(
             self._connections,
-            camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-                if self._destroyed or not self._island or not self._island.Parent then
-                    return
-                end
-                if self._dockedWindow and self._dockedEdge then
-                    self:_SyncToDockedWindow(false)
-                    return
-                end
-
-                local nextWidth = self:_ResolveWidth()
-                local nextH = if self._expanded
-                    then self._island.AbsoluteSize.Y
-                    else self._compactHeight
-                self._island.Size = UDim2.fromOffset(nextWidth, nextH)
-                if not self._hasCustomPosition then
-                    local defX, defY = self:_GetDefaultPosition(nextWidth)
-                    self._island.Position = UDim2.fromOffset(defX, defY)
-                else
-                    local clampedX, clampedY = self:_ClampFreePosition(
-                        self._island.Position.X.Offset,
-                        self._island.Position.Y.Offset,
-                        nextWidth,
-                        nextH
-                    )
-                    self._island.Position = UDim2.fromOffset(clampedX, clampedY)
-                end
-            end)
+            camera:GetPropertyChangedSignal("ViewportSize"):Connect(handleViewportChange)
+        )
+    end
+    if self._parent and self._parent:IsA("GuiBase2d") then
+        table.insert(
+            self._connections,
+            self._parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(handleViewportChange)
         )
     end
 end
@@ -1159,6 +1204,7 @@ function DynamicIsland:_SetupInteraction()
                 end
 
                 local appliedX, appliedY = rawX, rawY
+                local renderedW, renderedH = self:_GetRenderedSize(width, height)
                 if candCaptured and candSlot then
                     SmartAlign.Hide(self._island)
                     -- Tactile magnetic pull toward Window top dock slot
@@ -1166,7 +1212,7 @@ function DynamicIsland:_SetupInteraction()
                     appliedY = math.round(rawY + (candSlot.Y - rawY) * 0.35)
                 else
                     appliedX, appliedY =
-                        SmartAlign.Resolve(self._island, rawX, rawY, width, height, {
+                        SmartAlign.Resolve(self._island, rawX, rawY, renderedW, renderedH, {
                             SnapThreshold = 13,
                             EdgeMargin = 16,
                             TopMargin = 12,
@@ -1176,8 +1222,8 @@ function DynamicIsland:_SetupInteraction()
                 end
 
                 self._island.Position = UDim2.fromOffset(appliedX, appliedY)
-                if self._island.AbsoluteSize.X ~= width then
-                    self._island.Size = UDim2.fromOffset(width, self._island.AbsoluteSize.Y)
+                if self._island.Size.X.Offset ~= width then
+                    self._island.Size = UDim2.fromOffset(width, self._island.Size.Y.Offset)
                 end
             end
 
@@ -1226,11 +1272,12 @@ function DynamicIsland:_SetupInteraction()
 
                 -- Crisp click feedback & toggle status drawer
                 if self._islandScale then
-                    self._islandScale.Scale = 0.985
+                    local baseScale = self._baseScale or 1
+                    self._islandScale.Scale = baseScale * 0.985
                     self:_TrackTween(
                         self._islandScale,
                         TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                        { Scale = 1 }
+                        { Scale = baseScale }
                     )
                 end
 

@@ -35,8 +35,7 @@ local AcrylicUI = require(ReplicatedStorage:WaitForChild("AcrylicUI"))
 local window
 local settingsTab
 window = AcrylicUI.CreateWindow({
-    Title = "Arcylic Studio",
-    WelcomeText = "Welcome!",
+    Title = "Acrylic UI",
     Subtitle = "acrylic.library",
     SearchPlaceholder = "Search for components...",
     OnSettings = function()
@@ -353,15 +352,25 @@ local localPlayer = Players.LocalPlayer
 local executorName = detectDemoExecutor()
 local dashRoot = dashboardTab:GetContent()
 
--- 1. Welcome to Hub Card (Player Name, Avatar, Account Metadata & Executor Badge)
+-- 1. Welcome to Hub Hero Banner (Current Game, Greeting, Executor Pill, Metadata & Avatar Bust)
+local heroWrapper = Create.Instance("Frame", {
+    Name = "HubWelcomeWrapper",
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Size = UDim2.new(1, 0, 0, 174),
+    ClipsDescendants = false,
+    Parent = dashRoot,
+})
+
 local heroCard = Create.Instance("Frame", {
     Name = "HubWelcomeCard",
     BackgroundColor3 = Colors.Background,
     BackgroundTransparency = 0.02,
     BorderSizePixel = 0,
-    Size = UDim2.new(1, 0, 0, 66),
-    ClipsDescendants = true,
-    Parent = dashRoot,
+    Position = UDim2.fromOffset(0, 26),
+    Size = UDim2.new(1, 0, 0, 148),
+    ClipsDescendants = false,
+    Parent = heroWrapper,
 })
 Create.Corner(heroCard, Sizes.Corner.Window or 14)
 local heroStroke = Create.Stroke(heroCard, Colors.Border, 0.15, 1, {
@@ -378,39 +387,59 @@ Create.Shadow(heroCard, {
     Offset = UDim2.fromOffset(0, 4),
     ShowBehindParent = false,
 })
-Create.Padding(heroCard, 10, 10, 14, 14)
 
-local avatarRing = Create.Instance("Frame", {
-    Name = "PlayerAvatarRing",
-    BackgroundColor3 = Colors.Secondary,
-    BackgroundTransparency = 0.04,
+local heroGlowClip = Create.Instance("Frame", {
+    Name = "HeroGlowClip",
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AnchorPoint = Vector2.new(0, 0.5),
-    Position = UDim2.new(0, 0, 0.5, 0),
-    Size = UDim2.fromOffset(44, 44),
+    Size = UDim2.fromScale(1, 1),
+    ClipsDescendants = true,
+    ZIndex = 1,
     Parent = heroCard,
 })
-Create.Corner(avatarRing, Sizes.Corner.Full or 100)
-local avatarRingStroke = Create.Stroke(avatarRing, Colors.Border, 0.12, 1.2)
+Create.Corner(heroGlowClip, Sizes.Corner.Window or 14)
+
+local heroAmbientWash = Create.Instance("Frame", {
+    Name = "AmbientWash",
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 0,
+    BorderSizePixel = 0,
+    Size = UDim2.fromScale(1, 1),
+    ZIndex = 1,
+    Parent = heroGlowClip,
+})
+Create.Corner(heroAmbientWash, Sizes.Corner.Window or 14)
+Create.Instance("UIGradient", {
+    Color = ColorSequence.new(Color3.fromRGB(220, 228, 240), Color3.fromRGB(255, 255, 255)),
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(0.38, 0.99),
+        NumberSequenceKeypoint.new(0.62, 0.95),
+        NumberSequenceKeypoint.new(0.82, 0.89),
+        NumberSequenceKeypoint.new(1, 0.94),
+    }),
+    Rotation = 0,
+    Parent = heroAmbientWash,
+})
 
 local playerAvatarImg = Create.Instance("ImageLabel", {
     Name = "PlayerAvatar",
     BackgroundTransparency = 1,
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.new(1, -4, 1, -4),
-    ScaleType = Enum.ScaleType.Crop,
-    Parent = avatarRing,
+    AnchorPoint = Vector2.new(1, 1),
+    Position = UDim2.new(1, -14, 1, -1),
+    Size = UDim2.fromOffset(180, 180),
+    ScaleType = Enum.ScaleType.Fit,
+    ZIndex = 4,
+    Parent = heroCard,
 })
-Create.Corner(playerAvatarImg, Sizes.Corner.Full or 100)
 
 if localPlayer then
     task.spawn(function()
         local ok, thumb = pcall(function()
             return Players:GetUserThumbnailAsync(
                 localPlayer.UserId,
-                Enum.ThumbnailType.HeadShot,
-                Enum.ThumbnailSize.Size100x100
+                Enum.ThumbnailType.AvatarBust,
+                Enum.ThumbnailSize.Size420x420
             )
         end)
         if ok and thumb and thumb ~= "" and playerAvatarImg.Parent then
@@ -423,48 +452,74 @@ local displayName = if localPlayer and localPlayer.DisplayName ~= ""
     then localPlayer.DisplayName
     elseif localPlayer then localPlayer.Name
     else "Player"
-local handleName = if localPlayer then ("@" .. localPlayer.Name) else "@player"
 local userIdText = if localPlayer then tostring(localPlayer.UserId) else "0"
 local accountAgeText = if localPlayer then (tostring(localPlayer.AccountAge) .. "d") else "0d"
+local initialGameName = if game.PlaceId > 0
+    then ("Place #" .. tostring(game.PlaceId))
+    else "Place1 (Studio)"
+
+local heroLeft = Create.Instance("Frame", {
+    Name = "HeroContent",
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Position = UDim2.fromOffset(22, 16),
+    Size = UDim2.new(1, -214, 1, -32),
+    ZIndex = 3,
+    Parent = heroCard,
+})
+
+local heroGameNameLbl = Create.Instance("TextLabel", {
+    Name = "HeroGameName",
+    FontFace = Fonts.Medium,
+    Text = initialGameName,
+    TextColor3 = Colors.TextDark,
+    TextSize = 13,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, 0),
+    Size = UDim2.new(1, 0, 0, 18),
+    Parent = heroLeft,
+})
 
 local welcomeTitleLbl = Create.Instance("TextLabel", {
     Name = "WelcomeHubTitle",
     FontFace = Fonts.Bold,
-    Text = "Welcome to Arcylic Hub, " .. displayName,
+    Text = "Welcome to Acrylic Hub,\n" .. displayName,
     TextColor3 = Colors.Text,
-    TextSize = 14,
+    TextSize = 21,
+    LineHeight = 1.12,
+    TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
+    TextYAlignment = Enum.TextYAlignment.Top,
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(56, 4),
-    Size = UDim2.new(1, -200, 0, 18),
-    Parent = heroCard,
+    Position = UDim2.fromOffset(0, 26),
+    Size = UDim2.new(1, 0, 0, 52),
+    Parent = heroLeft,
 })
 
-local welcomeMetaLbl = Create.Instance("TextLabel", {
-    Name = "PlayerMeta",
-    FontFace = Fonts.Light,
-    Text = handleName .. "  •  ID: " .. userIdText .. "  •  Account: " .. accountAgeText,
-    TextColor3 = Colors.TextDark,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
+local heroBottomRow = Create.Instance("Frame", {
+    Name = "HeroBottomRow",
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(56, 24),
-    Size = UDim2.new(1, -200, 0, 15),
-    Parent = heroCard,
+    BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(0, 1),
+    Position = UDim2.new(0, 0, 1, 0),
+    Size = UDim2.new(1, 0, 0, 28),
+    Parent = heroLeft,
 })
+local heroBottomLayout =
+    Create.ListLayout(heroBottomRow, 10, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
+heroBottomLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
 local execBadge = Create.Instance("Frame", {
     Name = "ExecutorBadge",
     BackgroundColor3 = Colors.Secondary,
     BackgroundTransparency = 0.04,
     BorderSizePixel = 0,
-    AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, 0, 0.5, 0),
     AutomaticSize = Enum.AutomaticSize.X,
     Size = UDim2.fromOffset(0, 28),
-    Parent = heroCard,
+    LayoutOrder = 1,
+    Parent = heroBottomRow,
 })
 Create.Corner(execBadge, Sizes.Corner.Full or 100)
 local execBadgeStroke = Create.Stroke(execBadge, Colors.Border, 0.15, 1, {
@@ -497,6 +552,22 @@ local execBadgeLbl = Create.Instance("TextLabel", {
     Size = UDim2.fromOffset(0, 28),
     LayoutOrder = 2,
     Parent = execBadge,
+})
+
+local welcomeMetaLbl = Create.Instance("TextLabel", {
+    Name = "PlayerMeta",
+    FontFace = Fonts.Regular,
+    Text = "•  ID: " .. userIdText .. "  •  Account: " .. accountAgeText,
+    TextColor3 = Colors.TextDark,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Center,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    BackgroundTransparency = 1,
+    AutomaticSize = Enum.AutomaticSize.X,
+    Size = UDim2.fromOffset(0, 28),
+    LayoutOrder = 2,
+    Parent = heroBottomRow,
 })
 
 -- 2. Experience Info & Live Server Stats Row
@@ -599,8 +670,14 @@ if game.PlaceId > 0 then
             return MarketplaceService:GetProductInfoAsync(game.PlaceId)
         end)
         if ok and type(info) == "table" then
-            if info.Name and expTitle.Parent then
-                expTitle.Text = tostring(info.Name)
+            if info.Name then
+                local resolvedName = tostring(info.Name)
+                if expTitle.Parent then
+                    expTitle.Text = resolvedName
+                end
+                if heroGameNameLbl.Parent then
+                    heroGameNameLbl.Text = resolvedName
+                end
             end
             if expMeta.Parent then
                 local creator = if info.Creator and info.Creator.Name
@@ -799,8 +876,7 @@ AcrylicUI.OnThemeChanged(function()
     if heroCard and heroCard.Parent then
         heroCard.BackgroundColor3 = Colors.Background
         heroStroke.Color = Colors.Border
-        avatarRing.BackgroundColor3 = Colors.Secondary
-        avatarRingStroke.Color = Colors.Border
+        heroGameNameLbl.TextColor3 = Colors.TextDark
         welcomeTitleLbl.TextColor3 = Colors.Text
         welcomeMetaLbl.TextColor3 = Colors.TextDark
         execBadge.BackgroundColor3 = Colors.Secondary

@@ -17,7 +17,28 @@ local DEFAULT_VIEWPORT = DeviceDefaults.DefaultViewport or Vector2.new(1280, 720
     @return boolean - True if mobile device
 ]]
 function Device.IsMobile(): boolean
-    return Services.UserInputService.TouchEnabled and not Services.UserInputService.KeyboardEnabled
+    if Services.UserInputService.TouchEnabled and not Services.UserInputService.KeyboardEnabled then
+        return true
+    end
+
+    if Services.UserInputService.TouchEnabled and Services.RunService:IsStudio() then
+        local viewport = Device.GetViewportSize()
+        if math.min(viewport.X, viewport.Y) <= 650 then
+            return true
+        end
+    end
+
+    return false
+end
+
+--[[
+    Checks if the current viewport is compact (mobile phones, small screens, or narrow panes)
+
+    @return boolean - True if viewport requires compact responsive scaling
+]]
+function Device.IsCompactViewport(): boolean
+    local viewport = Device.GetViewportSize()
+    return viewport.X < 960 or viewport.Y < 600
 end
 
 --[[

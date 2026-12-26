@@ -273,7 +273,8 @@ function ColorPicker.new(parent: Instance, config, window)
         ZIndex = paletteZ + 1,
         Parent = svContainer,
     })
-    Create.Corner(svBox, Sizes.Corner.Medium or 8)
+    local svCorner = Sizes.Corner.Medium or 8
+    Create.Corner(svBox, svCorner)
     Create.Stroke(svBox, Colors.Border, 0.2, 1)
 
     local whiteOverlay = Create.Instance("Frame", {
@@ -284,6 +285,7 @@ function ColorPicker.new(parent: Instance, config, window)
         ZIndex = paletteZ + 2,
         Parent = svBox,
     })
+    Create.Corner(whiteOverlay, svCorner)
     Create.Instance("UIGradient", {
         Transparency = NumberSequence.new({
             NumberSequenceKeypoint.new(0, 0),
@@ -300,6 +302,7 @@ function ColorPicker.new(parent: Instance, config, window)
         ZIndex = paletteZ + 3,
         Parent = svBox,
     })
+    Create.Corner(blackOverlay, svCorner)
     Create.Instance("UIGradient", {
         Rotation = 90,
         Transparency = NumberSequence.new({

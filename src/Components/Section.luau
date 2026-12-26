@@ -32,7 +32,7 @@ function Section.new(window, name: string)
 
     Create.ListLayout(self._frame, Sizes.Section.LayoutPadding or 2)
 
-    -- Header container (minimal divider label in compact icon rail)
+    -- Header container (compact rail divider + collapse chevron)
     local hasTitle = type(name) == "string" and name ~= ""
     local header = Create.Instance("Frame", {
         Name = "Header",
@@ -51,41 +51,39 @@ function Section.new(window, name: string)
         Text = CommonDefaults.EmptyText or "",
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 1, 0),
+        ZIndex = 2,
         Parent = header,
     })
 
-    -- Label
+    -- Label (left-aligned with dedicated right margin for the collapse chevron)
     local label = Create.Instance("TextLabel", {
         Name = "Label",
-        FontFace = Fonts.Medium,
+        FontFace = Fonts.SemiBold or Fonts.Medium,
         TextColor3 = Colors.TextFade,
         Text = string.upper(tostring(name or "")),
-        TextXAlignment = Enum.TextXAlignment.Center,
+        TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 4, 0, 0),
-        TextSize = 9,
-        Size = UDim2.new(1, -8, 1, 0),
+        Position = UDim2.new(0, 6, 0, 0),
+        TextSize = 8,
+        Size = UDim2.new(1, -21, 1, 0),
         Parent = header,
     })
 
-    -- Hidden arrow preserved for layout compatibility
+    -- Compact collapse chevron aligned flush on right edge
     local arrow = Create.Instance("ImageButton", {
         Name = "Arrow",
-        ImageColor3 = Colors.TextDark,
+        ImageColor3 = Colors.TextFade,
         BackgroundTransparency = 1,
-        Visible = false,
-        Position = UDim2.new(
-            1,
-            -(Sizes.Section.ArrowRightOffset or 14),
-            0.5,
-            -(Sizes.Section.ArrowVerticalOffset or 6)
-        ),
-        Size = UDim2.new(0, Sizes.Section.ArrowSize or 12, 0, Sizes.Section.ArrowSize or 12),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -5, 0.5, 0),
+        Size = UDim2.fromOffset(8, 8),
         Rotation = 0,
+        ZIndex = 3,
         Parent = header,
     })
     Create.ApplyIcon(arrow, nil, ComponentIcons.Arrow)
+    arrow.Visible = hasTitle
 
     -- Tabs container
     self._tabsContainer = Create.Instance("Frame", {
@@ -105,12 +103,35 @@ function Section.new(window, name: string)
     local expanded = true
     local function toggle()
         expanded = not expanded
-        Tween.Create(arrow, { Rotation = expanded and 0 or 180 }, "Normal")
+        Tween.Create(arrow, { Rotation = expanded and 0 or -90 }, "Normal")
         self._tabsContainer.Visible = expanded
     end
 
+    self:Connect(headerBtn.MouseEnter, function()
+        Tween.Create(label, { TextColor3 = Colors.TextDark }, "Fast")
+        Tween.Create(arrow, { ImageColor3 = Colors.TextDark }, "Fast")
+    end)
+
+    self:Connect(headerBtn.MouseLeave, function()
+        Tween.Create(label, { TextColor3 = Colors.TextFade }, "Fast")
+        Tween.Create(arrow, { ImageColor3 = Colors.TextFade }, "Fast")
+    end)
+
     self:Connect(headerBtn.MouseButton1Click, toggle)
     self:Connect(arrow.MouseButton1Click, toggle)
+
+    if hasTitle then
+        self:BindTooltip({
+            Title = tostring(name),
+            Labels = { label },
+            Trigger = headerBtn,
+        })
+    end
+
+    self:OnThemeChanged(function(theme)
+        label.TextColor3 = theme.TextFade
+        arrow.ImageColor3 = theme.TextFade
+    end)
 
     self._label = label
     self._arrow = arrow

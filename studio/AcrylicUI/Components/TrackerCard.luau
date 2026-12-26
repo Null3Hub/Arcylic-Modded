@@ -316,21 +316,61 @@ function TrackerCard:_GetParentAbsPos(): Vector2
     return Vector2.zero
 end
 
+function TrackerCard:_ComputeViewportScale(): number
+    if not self._isExternal then
+        return 1
+    end
+    local viewport = self:_GetViewportSize()
+    if viewport.X >= 960 and viewport.Y >= 600 then
+        return 1
+    end
+    local winScale = if self._window and type(self._window.GetScale) == "function"
+        then self._window:GetScale()
+        else 1
+    local isLandscapeCompact = viewport.X > viewport.Y
+    local sideBudget = if isLandscapeCompact then (viewport.X * 0.27) else (viewport.X - 28)
+    local scaleW = sideBudget / math.max(1, self._baseWidth)
+    local scaleH = (viewport.Y * 0.56) / 254
+    return math.clamp(math.min(1, winScale, scaleW, scaleH), 0.42, 0.85)
+end
+
+function TrackerCard:_ApplyViewportScale(): number
+    local nextScale = self:_ComputeViewportScale()
+    self._baseScale = nextScale
+    if self._scale then
+        self._scale.Scale = nextScale
+    end
+    return nextScale
+end
+
 function TrackerCard:_ResolveWidth(): number
     local viewport = self:_GetViewportSize()
     local minWidth = TrackerSizes.MinWidth or 300
+    local scale = self._baseScale or self:_ComputeViewportScale()
     local margin = WindowChromeSizes.DesktopViewportMargin or 40
-    return math.clamp(self._baseWidth, minWidth, math.max(minWidth, viewport.X - margin))
+    return math.clamp(
+        self._baseWidth,
+        minWidth,
+        math.max(minWidth, math.floor((viewport.X - margin) / math.max(0.25, scale)))
+    )
 end
 
 function TrackerCard:_GetCurrentHeight(): number
+    local activeScale = if self._scale and self._scale.Scale > 0.05
+        then self._scale.Scale
+        else (self._baseScale or 1)
     if self._contentRoot and self._contentRoot.Parent and self._contentRoot.AbsoluteSize.Y > 0 then
-        return math.round(self._contentRoot.AbsoluteSize.Y)
+        return math.round(self._contentRoot.AbsoluteSize.Y / activeScale)
     end
-    if self._frame and self._frame.Parent and self._frame.AbsoluteSize.Y > 0 then
-        return math.round(self._frame.AbsoluteSize.Y)
+    if self._frame and self._frame.Parent and self._frame.Size.Y.Offset > 0 then
+        return self._frame.Size.Y.Offset
     end
     return 254
+end
+
+function TrackerCard:_GetRenderedSize(rawWidth: number, rawHeight: number): (number, number)
+    local scale = self._baseScale or 1
+    return math.round(rawWidth * scale), math.round(rawHeight * scale)
 end
 
 function TrackerCard:_GetWindowRect(targetWindow: any): (number?, number?, number?, number?)
@@ -339,15 +379,18 @@ function TrackerCard:_GetWindowRect(targetWindow: any): (number?, number?, numbe
         return nil
     end
 
-    local scaleObj = container:FindFirstChildOfClass("UIScale")
-    local uiScale = if scaleObj and scaleObj.Scale > 0.01 then scaleObj.Scale else 1
-
-    local winW = if container.Size.X.Scale == 0 and container.Size.X.Offset > 0
+    local winScale = if type(targetWindow.GetScale) == "function"
+        then targetWindow:GetScale()
+        else 1
+    local rawW = if container.Size.X.Scale == 0 and container.Size.X.Offset > 0
         then container.Size.X.Offset
-        else (container.AbsoluteSize.X / uiScale)
-    local winH = if container.Size.Y.Scale == 0 and container.Size.Y.Offset > 0
+        else (container.AbsoluteSize.X / math.max(0.05, winScale))
+    local rawH = if container.Size.Y.Scale == 0 and container.Size.Y.Offset > 0
         then container.Size.Y.Offset
-        else (container.AbsoluteSize.Y / uiScale)
+        else (container.AbsoluteSize.Y / math.max(0.05, winScale))
+
+    local winW = math.round(rawW * winScale)
+    local winH = math.round(rawH * winScale)
 
     local containerParent = container.Parent
     local containerParentSize = if containerParent and containerParent:IsA("GuiBase2d")
@@ -379,15 +422,18 @@ function TrackerCard:_ClampFreePosition(
     height: number
 ): (number, number)
     local viewport = self:_GetViewportSize()
-    local maxX = math.max(8, viewport.X - width - 8)
-    local maxY = math.max(8, viewport.Y - height - 8)
+    local renderedW, renderedH = self:_GetRenderedSize(width, height)
+    local maxX = math.max(8, viewport.X - renderedW - 8)
+    local maxY = math.max(8, viewport.Y - renderedH - 8)
     return math.clamp(x, 8, maxX), math.clamp(y, 8, maxY)
 end
 
 function TrackerCard:_GetDefaultPosition(width: number, height: number): (number, number)
     local viewport = self:_GetViewportSize()
-    local x = math.max(12, viewport.X - width - 18)
-    local y = math.max(120, viewport.Y - height - 24)
+    local renderedW, renderedH = self:_GetRenderedSize(width, height)
+    local isCompact = viewport.X < 960 or viewport.Y < 600
+    local x = math.max(12, viewport.X - renderedW - (if isCompact then 24 else 18))
+    local y = if isCompact then 48 else math.max(120, viewport.Y - renderedH - 24)
     return self:_ClampFreePosition(x, y, width, height)
 end
 
@@ -403,14 +449,24 @@ function TrackerCard:_GetSlotPosition(
         return nil
     end
 
+    local viewport = self:_GetViewportSize()
+    local renderedW, renderedH = self:_GetRenderedSize(width, height)
     local effectiveWinLeft = overrideWinLeft or winLeft
-    local dockY = math.clamp(
-        winTop + math.round((winH - height) * 0.5),
-        12,
-        math.max(12, self:_GetViewportSize().Y - height - 12)
-    )
+    local isCompact = viewport.X < 960 or viewport.Y < 600
+
+    -- On narrow portrait screens where side-by-side does not fit, stack cleanly below Window
+    if winW + self._magneticGap + renderedW > viewport.X - 24 then
+        local belowY = winTop + winH + self._magneticGap
+        if belowY + renderedH <= viewport.Y - 12 then
+            local belowX = effectiveWinLeft + math.round((winW - renderedW) * 0.5)
+            return Vector2.new(belowX, belowY)
+        end
+    end
+
+    local targetY = if isCompact then winTop else (winTop + math.round((winH - renderedH) * 0.5))
+    local dockY = math.clamp(targetY, 12, math.max(12, viewport.Y - renderedH - 12))
     local dockX = if edge == "Left"
-        then (effectiveWinLeft - width - self._magneticGap)
+        then (effectiveWinLeft - renderedW - self._magneticGap)
         else (effectiveWinLeft + winW + self._magneticGap)
 
     return Vector2.new(dockX, dockY)
@@ -438,7 +494,9 @@ function TrackerCard:_EvaluateMagneticZone(
         return targetWin, nil, nil, false
     end
 
-    local cardCenterY = candidateY + height * 0.5
+    local vp = self:_GetViewportSize()
+    local renderedW, renderedH = self:_GetRenderedSize(width, height)
+    local cardCenterY = candidateY + renderedH * 0.5
     local winBottom = winTop + winH
     if cardCenterY < (winTop - 48) or cardCenterY > (winBottom + 48) then
         return targetWin, nil, nil, false
@@ -450,8 +508,7 @@ function TrackerCard:_EvaluateMagneticZone(
         return targetWin, nil, nil, false
     end
 
-    local vp = self:_GetViewportSize()
-    local cardRight = candidateX + width
+    local cardRight = candidateX + renderedW
     local approachDist = TrackerSizes.MagneticApproachDistance or 110
     local snapDist = TrackerSizes.MagneticSnapDistance or 64
 
@@ -478,7 +535,7 @@ function TrackerCard:_EvaluateMagneticZone(
     local rightApproach = distRightEdge <= approachDist
     -- If Window is near right wall, dragging TrackerCard onto Window's right shoulder activates Right dock
     if
-        (rightSlot.X + width) > (vp.X - 12)
+        (rightSlot.X + renderedW) > (vp.X - 12)
         and cardRight >= math.min(vp.X - 24, winLeft + winW - 80)
     then
         rightApproach = true
@@ -513,25 +570,27 @@ function TrackerCard:_EnsureSidePairFitsViewport(
     end
 
     local vp = self:_GetViewportSize()
-    local totalPairW = winW + self._magneticGap + width
-    if totalPairW > vp.X - 16 then
+    local renderedW, _ = self:_GetRenderedSize(width, self:_GetCurrentHeight())
+    local isLandscapeCompact = (vp.X < 960 or vp.Y < 600) and vp.X > vp.Y
+    local minMargin = if isLandscapeCompact then 16 else 12
+    local totalPairW = winW + self._magneticGap + renderedW
+    if totalPairW > vp.X - minMargin * 2 then
         return winLeft
     end
 
-    local minMargin = 12
     local desiredWinLeft: number? = nil
 
     if edge == "Left" then
-        local cardLeft = winLeft - self._magneticGap - width
+        local cardLeft = winLeft - self._magneticGap - renderedW
         if cardLeft < minMargin then
             desiredWinLeft =
-                math.min(vp.X - winW - minMargin, minMargin + width + self._magneticGap)
+                math.min(vp.X - winW - minMargin, minMargin + renderedW + self._magneticGap)
         end
     else
-        local cardRight = winLeft + winW + self._magneticGap + width
+        local cardRight = winLeft + winW + self._magneticGap + renderedW
         if cardRight > vp.X - minMargin then
             desiredWinLeft =
-                math.max(minMargin, vp.X - minMargin - width - self._magneticGap - winW)
+                math.max(minMargin, vp.X - minMargin - renderedW - self._magneticGap - winW)
         end
     end
 
@@ -560,6 +619,7 @@ end
 
 function TrackerCard:_BuildGui(cfg: TrackerCardConfig)
     local baseZ = if self._isExternal then (TrackerLayers.Container or 2950) else 2
+    self._baseScale = self:_ComputeViewportScale()
     local resolvedWidth = if self._isExternal then self:_ResolveWidth() else 0
     local initX, initY =
         if self._isExternal then self:_GetDefaultPosition(resolvedWidth, 254) else 0, 0
@@ -593,7 +653,7 @@ function TrackerCard:_BuildGui(cfg: TrackerCardConfig)
         Rotation = 90,
     })
     self._scale = Create.Instance("UIScale", {
-        Scale = 1,
+        Scale = self._baseScale or 1,
         Parent = self._frame,
     })
     self._shadow = Create.Shadow(self._frame, {
@@ -954,7 +1014,10 @@ function TrackerCard:_BuildGui(cfg: TrackerCardConfig)
             then
                 return
             end
-            local measuredH = math.round(self._contentRoot.AbsoluteSize.Y)
+            local activeScale = if self._scale and self._scale.Scale > 0.05
+                then self._scale.Scale
+                else (self._baseScale or 1)
+            local measuredH = math.round(self._contentRoot.AbsoluteSize.Y / activeScale)
             if measuredH > 0 then
                 self._frame.Size = UDim2.fromOffset(self:_ResolveWidth(), measuredH)
             end
@@ -981,6 +1044,7 @@ function TrackerCard:_BuildGui(cfg: TrackerCardConfig)
             if self._destroyed or not self._frame or not self._frame.Parent then
                 return
             end
+            self:_ApplyViewportScale()
             local nextW = self:_ResolveWidth()
             local curH = self:_GetCurrentHeight()
             self._frame.Size = UDim2.fromOffset(nextW, curH)
@@ -1139,13 +1203,14 @@ function TrackerCard:_SetupInteraction()
                 end
 
                 local appliedX, appliedY = rawX, rawY
+                local renderedW, renderedH = self:_GetRenderedSize(width, height)
                 if candCaptured and candSlot then
                     SmartAlign.Hide(self._frame)
                     appliedX = math.round(rawX + (candSlot.X - rawX) * 0.35)
                     appliedY = math.round(rawY + (candSlot.Y - rawY) * 0.35)
                 else
                     appliedX, appliedY =
-                        SmartAlign.Resolve(self._frame, rawX, rawY, width, height, {
+                        SmartAlign.Resolve(self._frame, rawX, rawY, renderedW, renderedH, {
                             SnapThreshold = 13,
                             EdgeMargin = 16,
                             TopMargin = 66,
@@ -1269,6 +1334,21 @@ function TrackerCard:_SyncToDockedWindow(animated: boolean, overrideWinLeft: num
     end
 end
 
+function TrackerCard:SyncDockedLayout()
+    if self._destroyed or not self._isExternal or not self._frame or not self._frame.Parent then
+        return
+    end
+    self:_ApplyViewportScale()
+    local nextW = self:_ResolveWidth()
+    local curH = self:_GetCurrentHeight()
+    self._frame.Size = UDim2.fromOffset(nextW, curH)
+    if self._dockedWindow and self._dockedEdge then
+        local adjustedLeft =
+            self:_EnsureSidePairFitsViewport(self._dockedWindow, self._dockedEdge, nextW, true)
+        self:_SyncToDockedWindow(false, adjustedLeft)
+    end
+end
+
 function TrackerCard:DockTo(targetWindow: any?, edge: TrackerDockEdge?, instant: boolean?)
     if not self._isExternal then
         return false
@@ -1312,6 +1392,20 @@ function TrackerCard:DockTo(targetWindow: any?, edge: TrackerDockEdge?, instant:
         self._windowDockConnections,
         container:GetPropertyChangedSignal("Size"):Connect(syncImmediate)
     )
+    if win._containerScale then
+        table.insert(
+            self._windowDockConnections,
+            win._containerScale:GetPropertyChangedSignal("Scale"):Connect(function()
+                if not self._dragging and self._dockedWindow == win then
+                    self:_ApplyViewportScale()
+                    local nextW = self:_ResolveWidth()
+                    local adjustedLeft =
+                        self:_EnsureSidePairFitsViewport(win, self._dockedEdge, nextW, true)
+                    self:_SyncToDockedWindow(false, adjustedLeft)
+                end
+            end)
+        )
+    end
     table.insert(
         self._windowDockConnections,
         container:GetPropertyChangedSignal("Visible"):Connect(function()

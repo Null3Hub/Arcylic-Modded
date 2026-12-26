@@ -50,8 +50,8 @@ for (const windowPath of [
   "src/Core/Window.luau",
   "studio/AcrylicUI/Core/Window.luau",
 ]) {
-  assertIncludes(windowPath, 'Name = "HeaderAvatarFrame"');
-  assertIncludes(windowPath, 'Name = "HeaderAvatar"');
+  assertIncludes(windowPath, 'Name = "HeaderLogoFrame"');
+  assertIncludes(windowPath, 'Name = "HeaderLogo"');
   assertIncludes(windowPath, 'Name = "WelcomeLabel"');
   assertIncludes(windowPath, 'Name = "SubtitleLabel"');
   assertIncludes(windowPath, 'Name = "HeaderSearchFrame"');
@@ -64,10 +64,9 @@ for (const windowPath of [
   assertIncludes(windowPath, "function Window:_CreateSabotageTab()");
   assertIncludes(windowPath, "Position = UDim2.new(0, sidebarWidth, 0, 2)");
   assertIncludes(windowPath, "ScrollBarImageTransparency = 1");
-  assertIncludes(windowPath, "Services.Players.LocalPlayer");
-  assertIncludes(windowPath, "GetUserThumbnailAsync");
-  assertIncludes(windowPath, "Enum.ThumbnailType.HeadShot");
-  assertIncludes(windowPath, "Enum.ThumbnailSize.Size48x48");
+  assertIncludes(windowPath, "Create.ApplyIcon(self._logoIcon, self._logo)");
+  assertIncludes(windowPath, "Text = self._title");
+  assertNotIncludes(windowPath, "GetUserThumbnailAsync");
   assertIncludes(windowPath, "self._clampToViewport = clampToViewport");
   assertIncludes(windowPath, "ResolveWindowSizes(nil, self._clampToViewport)");
   assertIncludes(windowPath, "WindowLayers.Shadow or 0");
@@ -345,6 +344,18 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
   assertIncludes(`${uiRoot}/Utils/Tooltip.luau`, "function Tooltip.Cleanup");
   assertIncludes(`${uiRoot}/Core/BaseComponent.luau`, "function BaseComponent:BindTooltip");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "Tooltip.Cleanup(self._screenGui)");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "if not Device.IsMobile() then");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_RestoreMinimizeHiddenChildren");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "self._minimizeVeil = Create.Instance");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:GetScale");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_UpdateViewportLayout");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, 'Name = "HeaderLogoFrame"');
+  assertIncludes(`${uiRoot}/Components/Section.luau`, "self:BindTooltip(");
+  assertIncludes(`${uiRoot}/Utils/Device.luau`, "function Device.IsCompactViewport");
+  assertIncludes(`${uiRoot}/Components/DynamicIsland.luau`, "function DynamicIsland:_ComputeViewportScale");
+  assertIncludes(`${uiRoot}/Components/TrackerCard.luau`, "function TrackerCard:SyncDockedLayout");
+  assertIncludes(`${uiRoot}/Constants/Sizes.luau`, "Width = 760");
+  assertIncludes(`${uiRoot}/Constants/Sizes.luau`, "Height = 520");
   for (const compName of ["Toggle", "Button", "Slider", "Keybind", "TextBox", "Dropdown", "ColorPicker"]) {
     assertIncludes(`${uiRoot}/Components/${compName}.luau`, "self:BindTooltip(");
   }
