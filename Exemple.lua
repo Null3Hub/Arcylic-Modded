@@ -1,5 +1,5 @@
 --[[
-    Arcylic-Modded executor example
+    Arcylic-Modded Full UI Executor Example
 
     This file is intended for executor/loadstring usage only.
     For Roblox Studio or published games, use require(...) instead of loadstring.
@@ -102,6 +102,11 @@ local function loadLibrary(url)
 end
 
 local Library = loadLibrary(LIBRARY_URL)
+local Colors = Library.Colors
+local Sizes = Library.Sizes
+local Fonts = Library.Fonts
+local Create = Library.Utils.Create
+
 Library.AddIcons("example", {
     layered = {
         Image = "rbxassetid://10709775704",
@@ -113,6 +118,9 @@ Library.AddIcons("example", {
 })
 
 local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
 
 local function joinValues(values)
     if type(values) ~= "table" then
@@ -137,127 +145,661 @@ local function getHumanoid()
     return character:FindFirstChildOfClass("Humanoid")
 end
 
+local function detectExecutorName()
+    local env = getExecutorEnv()
+    for _, fnName in ipairs({ "identifyexecutor", "getexecutorname" }) do
+        local fn = if type(env) == "table" then env[fnName] else nil
+        if type(fn) ~= "function" and type(_G) == "table" then
+            fn = rawget(_G, fnName)
+        end
+        if type(fn) == "function" then
+            local ok, result = pcall(fn)
+            if ok and type(result) == "string" and result ~= "" then
+                return result
+            end
+        end
+    end
+    if RunService:IsStudio() then
+        return "Studio"
+    end
+    return "Executor"
+end
+
+local function formatClockHms(totalSeconds)
+    local whole = math.max(0, math.floor(totalSeconds))
+    local hrs = math.floor(whole / 3600)
+    local mins = math.floor((whole % 3600) / 60)
+    local secs = whole % 60
+    return string.format("%02dh %02dm %02ds", hrs, mins, secs)
+end
+
+-- Start with factory monochrome theme; customizable anytime via Library.SetTheme(...)
 Library.ResetTheme()
-Library.SetTheme({
-    Accent = Color3.fromRGB(90, 170, 255),
-    Toggle = {
-        Enabled = Color3.fromRGB(90, 170, 255),
-    },
-    Notification = {
-        Timer = Color3.fromRGB(90, 170, 255),
-    },
-})
 
 local libraryInfo = Library.GetInfo()
 local themeSnapshot = Library.GetTheme()
 
+-- ============================================================================
+-- 1. Main Window + Standalone External HUDs (DynamicIsland & TrackerCard)
+-- ============================================================================
+local settingsTab
+local trackerCard
+
 local window = Library.CreateWindow({
-    Title = "Arcylic Executor Example",
+    Title = "Welcome!",
+    Subtitle = "arcylic.library",
     ConfigFolder = "ArcylicExecutorExample",
-    Size = { Width = 560, Height = 460 },
+    Logo = "rbxassetid://94586681223401",
+    Size = { Width = 760, Height = 520 },
+    SettingsCallback = function()
+        if settingsTab then
+            window:SelectTab(settingsTab)
+        end
+    end,
     ToggleKey = Enum.KeyCode.RightControl,
     ClampToViewport = true,
 })
 
+local dynamicIsland = window:CreateDynamicIsland({
+    Title = "Acrylic UI",
+    Icon = "rbxassetid://94586681223401",
+    Duration = 4,
+})
+
+local shortJob = if game.JobId ~= "" then string.sub(game.JobId, 1, 8) else "184"
+local executorName = detectExecutorName()
+
+trackerCard = window:CreateTrackerCard({
+    Title = "AutoFarm Tracker v2.4",
+    Subtitle = "Zone 4: Highlands  •  Server #" .. shortJob,
+    StatusText = "Running",
+    StatusState = "Running",
+    DockEdge = "Right",
+    Metrics = {
+        { Label = "Farm Rate", Value = "14.2k/h", Trend = "+2.4k vs avg", TrendPrefix = "↗ " },
+        {
+            Label = "EXP Gained",
+            Value = "3.82M",
+            Trend = "+18% 2x Multiplier",
+            TrendPrefix = "↗ ",
+        },
+        { Label = "Ping / Latency", Value = "18ms", Trend = "Stable", TrendPrefix = "• " },
+        {
+            Label = "Total Items",
+            Value = "4,528",
+            Trend = "+842 this session",
+            TrendPrefix = "↗ ",
+        },
+    },
+    UptimeText = "Uptime: 00h 00m 00s",
+    InventoryText = "Inventory: 84% full",
+    RightFooterText = "Auto-saving...",
+})
+
 window:Notify({
     Title = "Arcylic Loaded",
-    Description = "Press RightControl to toggle the UI.",
+    Description = "Press RightControl to toggle. Drag HUD cards to align or dock.",
     Duration = 4,
     Icon = "rbxassetid://10709775704",
 })
 
-local combatSection = window:CreateSection("Combat")
-local playerSection = window:CreateSection("Player")
-local uiSection = window:CreateSection("UI")
-local settingsSection = window:CreateSection("Settings")
+-- ============================================================================
+-- 2. Sidebar Navigation
+-- ============================================================================
+local navSection = window:CreateSection("")
 
-local combatTab = combatSection:CreateTab("Combat", "solar/crosshair-minimalistic")
-local actionsSection = combatTab:CreateSection({
-    Title = "Actions",
-    Description = "Core combat actions and configuration.",
+local dashboardTab = navSection:CreateTab("Dashboard", "rbxassetid://112235310154264")
+local componentsTab = navSection:CreateTab("Components", "grid")
+local controlsTab = navSection:CreateTab("Controls", "rbxassetid://10734898355")
+settingsTab = navSection:CreateTab("Settings", "rbxassetid://11293977610")
+
+-- ============================================================================
+-- 3. Dashboard Tab (Welcome Card, Experience / Server Cards, HUD Controls)
+-- ============================================================================
+local localPlayer = Players.LocalPlayer
+local dashRoot = dashboardTab:GetContent()
+
+local heroCard = Create.Instance("Frame", {
+    Name = "HubWelcomeCard",
+    BackgroundColor3 = Colors.Background,
+    BackgroundTransparency = 0.02,
+    BorderSizePixel = 0,
+    Size = UDim2.new(1, 0, 0, 66),
+    ClipsDescendants = true,
+    Parent = dashRoot,
+})
+Create.Corner(heroCard, Sizes.Corner.Window or 14)
+local heroStroke = Create.Stroke(heroCard, Colors.Border, 0.15, 1, {
+    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+    LineJoinMode = Enum.LineJoinMode.Round,
+})
+Create.Gradient(heroStroke, {
+    Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+    Rotation = 90,
+})
+Create.Shadow(heroCard, {
+    Transparency = 0.42,
+    BlurRadius = 12,
+    Offset = UDim2.fromOffset(0, 4),
+    ShowBehindParent = false,
+})
+Create.Padding(heroCard, 10, 10, 14, 14)
+
+local avatarRing = Create.Instance("Frame", {
+    Name = "PlayerAvatarRing",
+    BackgroundColor3 = Colors.Secondary,
+    BackgroundTransparency = 0.04,
+    BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(0, 0.5),
+    Position = UDim2.new(0, 0, 0.5, 0),
+    Size = UDim2.fromOffset(44, 44),
+    Parent = heroCard,
+})
+Create.Corner(avatarRing, Sizes.Corner.Full or 100)
+local avatarRingStroke = Create.Stroke(avatarRing, Colors.Border, 0.12, 1.2)
+
+local playerAvatarImg = Create.Instance("ImageLabel", {
+    Name = "PlayerAvatar",
+    BackgroundTransparency = 1,
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.new(1, -4, 1, -4),
+    ScaleType = Enum.ScaleType.Crop,
+    Parent = avatarRing,
+})
+Create.Corner(playerAvatarImg, Sizes.Corner.Full or 100)
+
+if localPlayer then
+    task.spawn(function()
+        local ok, thumb = pcall(function()
+            return Players:GetUserThumbnailAsync(
+                localPlayer.UserId,
+                Enum.ThumbnailType.HeadShot,
+                Enum.ThumbnailSize.Size100x100
+            )
+        end)
+        if ok and thumb and thumb ~= "" and playerAvatarImg.Parent then
+            playerAvatarImg.Image = thumb
+        end
+    end)
+end
+
+local displayName = if localPlayer and localPlayer.DisplayName ~= ""
+    then localPlayer.DisplayName
+    else "Player"
+local userName = if localPlayer then localPlayer.Name else "Player"
+local userIdStr = if localPlayer then tostring(localPlayer.UserId) else "0"
+local acctAge = if localPlayer then (tostring(localPlayer.AccountAge) .. "d") else "0d"
+
+local welcomeTitleLbl = Create.Instance("TextLabel", {
+    Name = "WelcomeTitle",
+    FontFace = Fonts.Bold,
+    Text = "Welcome to Arcylic Hub, " .. displayName,
+    TextColor3 = Colors.Text,
+    TextSize = 15,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(56, 4),
+    Size = UDim2.new(1, -220, 0, 19),
+    Parent = heroCard,
 })
 
-local autoFarmEnabled = false
-local autoFarmToggle = actionsSection:Toggle({
+local welcomeMetaLbl = Create.Instance("TextLabel", {
+    Name = "WelcomeMeta",
+    FontFace = Fonts.Light,
+    Text = string.format("@%s  •  ID: %s  •  Account: %s", userName, userIdStr, acctAge),
+    TextColor3 = Colors.TextDark,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(56, 25),
+    Size = UDim2.new(1, -220, 0, 14),
+    Parent = heroCard,
+})
+
+local execBadge = Create.Instance("Frame", {
+    Name = "ExecutorBadge",
+    BackgroundColor3 = Colors.Secondary,
+    BackgroundTransparency = 0.04,
+    BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.new(1, 0, 0.5, 0),
+    AutomaticSize = Enum.AutomaticSize.X,
+    Size = UDim2.fromOffset(0, 26),
+    Parent = heroCard,
+})
+Create.Corner(execBadge, Sizes.Corner.Full or 100)
+local execBadgeStroke = Create.Stroke(execBadge, Colors.Border, 0.12, 1, {
+    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+    LineJoinMode = Enum.LineJoinMode.Round,
+})
+Create.Padding(execBadge, 0, 0, 10, 10)
+local execLayout =
+    Create.ListLayout(execBadge, 6, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
+execLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+local execDot = Create.Instance("Frame", {
+    Name = "Dot",
+    BackgroundColor3 = Colors.Accent,
+    BorderSizePixel = 0,
+    Size = UDim2.fromOffset(6, 6),
+    LayoutOrder = 1,
+    Parent = execBadge,
+})
+Create.Corner(execDot, Sizes.Corner.Full or 100)
+
+local execBadgeLbl = Create.Instance("TextLabel", {
+    Name = "Label",
+    FontFace = Fonts.Medium,
+    Text = "Executor: " .. executorName,
+    TextColor3 = Colors.Text,
+    TextSize = 11,
+    BackgroundTransparency = 1,
+    AutomaticSize = Enum.AutomaticSize.X,
+    Size = UDim2.fromOffset(0, 26),
+    LayoutOrder = 2,
+    Parent = execBadge,
+})
+
+-- Game Experience + Live Server Row
+local envRow = Create.Instance("Frame", {
+    Name = "EnvironmentRow",
+    BackgroundTransparency = 1,
+    Size = UDim2.new(1, 0, 0, 88),
+    Parent = dashRoot,
+})
+
+local gameCard = Create.Instance("Frame", {
+    Name = "ExperienceCard",
+    BackgroundColor3 = Colors.Background,
+    BackgroundTransparency = 0.02,
+    BorderSizePixel = 0,
+    Position = UDim2.fromScale(0, 0),
+    Size = UDim2.new(0.5, -5, 1, 0),
+    ClipsDescendants = true,
+    Parent = envRow,
+})
+Create.Corner(gameCard, Sizes.Corner.Window or 14)
+local gameCardStroke = Create.Stroke(gameCard, Colors.Border, 0.15, 1, {
+    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+    LineJoinMode = Enum.LineJoinMode.Round,
+})
+Create.Gradient(gameCardStroke, {
+    Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+    Rotation = 90,
+})
+Create.Shadow(gameCard, {
+    Transparency = 0.42,
+    BlurRadius = 10,
+    Offset = UDim2.fromOffset(0, 3),
+    ShowBehindParent = false,
+})
+Create.Padding(gameCard, 12, 12, 14, 14)
+
+local gameThumbFrame = Create.Instance("Frame", {
+    Name = "GameThumbFrame",
+    BackgroundColor3 = Colors.Secondary,
+    BackgroundTransparency = 0.04,
+    BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(0, 0.5),
+    Position = UDim2.new(0, 0, 0.5, 0),
+    Size = UDim2.fromOffset(58, 58),
+    ClipsDescendants = true,
+    Parent = gameCard,
+})
+Create.Corner(gameThumbFrame, Sizes.Corner.Large or 10)
+local gameThumbStroke = Create.Stroke(gameThumbFrame, Colors.Border, 0.14, 1)
+
+local gameIconImg = Create.Instance("ImageLabel", {
+    Name = "GameThumbnail",
+    BackgroundTransparency = 1,
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromScale(1, 1),
+    ScaleType = Enum.ScaleType.Crop,
+    Image = "rbxassetid://94586681223401",
+    Parent = gameThumbFrame,
+})
+
+local gameNameStr = "Experience"
+pcall(function()
+    if game.PlaceId > 0 then
+        local info = MarketplaceService:GetProductInfo(game.PlaceId)
+        if info and type(info.Name) == "string" and info.Name ~= "" then
+            gameNameStr = info.Name
+        end
+        gameIconImg.Image = "rbxthumb://type=GameIcon&id="
+            .. tostring(game.GameId > 0 and game.GameId or game.PlaceId)
+            .. "&w=150&h=150"
+    end
+end)
+
+local expTag = Create.Instance("TextLabel", {
+    Name = "ExperienceTag",
+    FontFace = Fonts.Medium,
+    Text = "CURRENT EXPERIENCE",
+    TextColor3 = Colors.TextDark,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(70, 4),
+    Size = UDim2.new(1, -70, 0, 13),
+    Parent = gameCard,
+})
+local _ = expTag
+
+local expTitle = Create.Instance("TextLabel", {
+    Name = "ExperienceName",
+    FontFace = Fonts.Bold,
+    Text = gameNameStr,
+    TextColor3 = Colors.Text,
+    TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(70, 21),
+    Size = UDim2.new(1, -70, 0, 18),
+    Parent = gameCard,
+})
+
+local expMeta = Create.Instance("TextLabel", {
+    Name = "ExperienceMeta",
+    FontFace = Fonts.Light,
+    Text = string.format(
+        "Place ID: %s  •  Game ID: %s",
+        tostring(game.PlaceId),
+        tostring(game.GameId)
+    ),
+    TextColor3 = Colors.TextDark,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(70, 42),
+    Size = UDim2.new(1, -70, 0, 14),
+    Parent = gameCard,
+})
+
+local serverCard = Create.Instance("Frame", {
+    Name = "ServerCard",
+    BackgroundColor3 = Colors.Background,
+    BackgroundTransparency = 0.02,
+    BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(1, 0),
+    Position = UDim2.fromScale(1, 0),
+    Size = UDim2.new(0.5, -5, 1, 0),
+    ClipsDescendants = true,
+    Parent = envRow,
+})
+Create.Corner(serverCard, Sizes.Corner.Window or 14)
+local serverCardStroke = Create.Stroke(serverCard, Colors.Border, 0.15, 1, {
+    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+    LineJoinMode = Enum.LineJoinMode.Round,
+})
+Create.Gradient(serverCardStroke, {
+    Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+    Rotation = 90,
+})
+Create.Shadow(serverCard, {
+    Transparency = 0.42,
+    BlurRadius = 10,
+    Offset = UDim2.fromOffset(0, 3),
+    ShowBehindParent = false,
+})
+Create.Padding(serverCard, 8, 8, 14, 14)
+
+local function buildServerStatRow(orderIndex, keyText, valueText, hasDivider)
+    local rowHeight = 23
+    local yPos = (orderIndex - 1) * rowHeight
+
+    local row = Create.Instance("Frame", {
+        Name = "StatRow_" .. tostring(orderIndex),
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, yPos),
+        Size = UDim2.new(1, 0, 0, rowHeight),
+        Parent = serverCard,
+    })
+
+    local keyLbl = Create.Instance("TextLabel", {
+        Name = "Key",
+        FontFace = Fonts.Light,
+        Text = keyText,
+        TextColor3 = Colors.TextDark,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.45, 0, 1, 0),
+        Parent = row,
+    })
+    local _ = keyLbl
+
+    local valLbl = Create.Instance("TextLabel", {
+        Name = "Value",
+        FontFace = Fonts.Medium,
+        Text = valueText,
+        TextColor3 = Colors.Text,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.fromScale(1, 0),
+        Size = UDim2.new(0.55, 0, 1, 0),
+        Parent = row,
+    })
+
+    if hasDivider then
+        Create.Instance("Frame", {
+            Name = "Divider",
+            BackgroundColor3 = Colors.Border,
+            BackgroundTransparency = 0.55,
+            BorderSizePixel = 0,
+            AnchorPoint = Vector2.new(0, 1),
+            Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(1, 0, 0, 1),
+            Parent = row,
+        })
+    end
+
+    return valLbl
+end
+
+local playersValLbl = buildServerStatRow(
+    1,
+    "Players Online",
+    tostring(#Players:GetPlayers()) .. " / " .. tostring(Players.MaxPlayers),
+    true
+)
+local uptimeValLbl =
+    buildServerStatRow(2, "Server Uptime", formatClockHms(workspace.DistributedGameTime), true)
+local serverInfoValLbl =
+    buildServerStatRow(3, "Server / Client", "#" .. shortJob .. "  •  " .. executorName, false)
+
+local function refreshPlayerCount()
+    if playersValLbl and playersValLbl.Parent then
+        playersValLbl.Text = tostring(#Players:GetPlayers())
+            .. " / "
+            .. tostring(Players.MaxPlayers)
+    end
+end
+Players.PlayerAdded:Connect(refreshPlayerCount)
+Players.PlayerRemoving:Connect(refreshPlayerCount)
+
+-- Quick External HUD Controls on Dashboard (TrackerCard stays external)
+local extHudSection = dashboardTab:CreateSection("EXTERNAL HUD COMPONENTS")
+local extHudRow = extHudSection:CreateRow({ 0.34, 0.38, 0.28 })
+
+extHudRow:Toggle({
+    Name = "External Tracker",
+    Default = true,
+    Flag = "ExampleExternalTracker",
+    Callback = function(enabled)
+        if trackerCard then
+            trackerCard:SetVisible(enabled)
+        end
+    end,
+})
+
+extHudRow:Dropdown({
+    Name = "Tracker Dock",
+    Inline = true,
+    Options = { "Right", "Left", "Float" },
+    Default = "Right",
+    Flag = "ExampleTrackerDock",
+    Callback = function(mode)
+        if not trackerCard then
+            return
+        end
+        if mode == "Left" then
+            trackerCard:DockTo(window, "Left")
+        elseif mode == "Right" then
+            trackerCard:DockTo(window, "Right")
+        else
+            trackerCard:Undock()
+        end
+    end,
+})
+
+extHudRow:Button({
+    Name = "Peek Island",
+    Variant = "Secondary",
+    Callback = function()
+        dynamicIsland:ShowStatus({
+            Title = "External HUD Ready",
+            Zone = "Zone 4",
+            Rate = "14.2k/h",
+            Items = 4528,
+            State = "Active",
+            Duration = 4,
+        })
+    end,
+})
+
+Library.OnThemeChanged(function()
+    if heroCard and heroCard.Parent then
+        heroCard.BackgroundColor3 = Colors.Background
+        heroStroke.Color = Colors.Border
+        avatarRing.BackgroundColor3 = Colors.Secondary
+        avatarRingStroke.Color = Colors.Border
+        welcomeTitleLbl.TextColor3 = Colors.Text
+        welcomeMetaLbl.TextColor3 = Colors.TextDark
+        execBadge.BackgroundColor3 = Colors.Secondary
+        execBadgeStroke.Color = Colors.Border
+        execDot.BackgroundColor3 = Colors.Accent
+        execBadgeLbl.TextColor3 = Colors.Text
+    end
+    if gameCard and gameCard.Parent then
+        gameCard.BackgroundColor3 = Colors.Background
+        gameCardStroke.Color = Colors.Border
+        gameThumbFrame.BackgroundColor3 = Colors.Secondary
+        gameThumbStroke.Color = Colors.Border
+        expTitle.TextColor3 = Colors.Text
+        expMeta.TextColor3 = Colors.TextDark
+    end
+    if serverCard and serverCard.Parent then
+        serverCard.BackgroundColor3 = Colors.Background
+        serverCardStroke.Color = Colors.Border
+        playersValLbl.TextColor3 = Colors.Text
+        uptimeValLbl.TextColor3 = Colors.Text
+        serverInfoValLbl.TextColor3 = Colors.Text
+    end
+end)
+
+-- ============================================================================
+-- 4. Components Tab (Sub-Tabs, Bento Rows, Icons, ColorPicker, Image, Runtime API)
+-- ============================================================================
+local generalSub = componentsTab:CreateSubTab("General")
+local visualsSub = componentsTab:CreateSubTab("Visuals")
+local runtimeSub = componentsTab:CreateSubTab("Runtime API")
+
+local statusCard
+local sec1 = generalSub:CreateSection("SECTION 1: Basic Elements")
+local row1 = sec1:CreateRow({ 0.44, 0.28, 0.28 })
+
+local actionButton = row1:Button({
+    Name = "Run Action",
+    Variant = "Primary",
+    Icon = "example:layered",
+    Callback = function()
+        if statusCard then
+            statusCard:SetValue("Action: Executed")
+        end
+        dynamicIsland:ShowStatus({
+            Title = "Execution Status",
+            Counters = { "Modules: Loaded", "HUD: External", "Theme: Active" },
+            State = "Success",
+            Duration = 4,
+        })
+        window:Notify({
+            Title = "Action Executed",
+            Description = "Primary action callback fired.",
+            Duration = 2,
+        })
+    end,
+})
+
+local espToggle = row1:Toggle({
+    Name = "Enable ESP",
+    Default = true,
+    Flag = "EnableESP",
+    Callback = function(enabled)
+        if statusCard then
+            statusCard:SetValue("ESP: " .. (enabled and "Enabled" or "Disabled"))
+        end
+        dynamicIsland:ShowStatus({
+            Title = "ESP Telemetry",
+            Counters = {
+                if enabled then "State: Active" else "State: Paused",
+                "Overlay: Clean",
+                "Range: 350m",
+            },
+            State = if enabled then "Active" else "Idle",
+            Duration = 3,
+        })
+    end,
+})
+
+local autoFarmToggle = row1:Toggle({
     Name = "Auto Farm",
-    Description = "Toggle with config saving and runtime blocking support.",
     Default = false,
     Flag = "AutoFarm",
     Callback = function(enabled)
-        autoFarmEnabled = enabled
-        window:Notify({
-            Title = enabled and "Auto Farm Enabled" or "Auto Farm Disabled",
-            Description = "Current value: " .. tostring(autoFarmEnabled),
-            Duration = 2,
+        if statusCard then
+            statusCard:SetValue("Auto Farm: " .. (enabled and "Active" or "Idle"))
+        end
+        if trackerCard then
+            trackerCard:SetStatus(
+                if enabled then "Running" else "Paused",
+                if enabled then "Running" else "Paused"
+            )
+        end
+        dynamicIsland:ShowStatus({
+            Title = "AutoFarm Status",
+            Zone = "Zone 4",
+            Multiplier = "2x EXP",
+            Rate = "4,820 EXP/min",
+            Items = 128,
+            Npc = "Shadow Sentinel",
+            State = if enabled then "Active" else "Idle",
+            Duration = 4,
         })
     end,
 })
 
-local actionButton = actionsSection:Button({
-    Name = "Run Action",
-    Desc = "Button with SetText, SetIcon, SetCallback, Block, and Unblock support.",
-    Icon = "example:layered",
-    Callback = function()
-        window:Notify({
-            Title = "Action",
-            Description = "Button callback fired.",
-            Duration = 2,
-        })
-    end,
-})
-
-local damageSlider = actionsSection:Slider({
-    Name = "Damage Multiplier",
-    Description = "Slider with min, max, increment, callbacks, and config flag.",
-    Min = 1,
-    Max = 10,
-    Default = 3,
-    Increment = 1,
-    Flag = "DamageMultiplier",
-    Callback = function(value)
-        print("Damage multiplier:", value)
-    end,
-})
-
-local targetDropdown = actionsSection:Dropdown({
-    Name = "Target Priority",
-    Description = "Single-select dropdown with search enabled.",
-    Options = { "Closest", "Lowest HP", "Highest Threat" },
-    Default = "Closest",
-    Search = true,
-    Flag = "TargetPriority",
-    Callback = function(selected)
-        print("Target priority:", selected)
-    end,
-})
-
-local weaponsDropdown = actionsSection:Dropdown({
-    Name = "Allowed Weapons",
-    Desc = "Multi-select dropdown using a table value.",
-    Options = { "Sword", "Bow", "Magic", "Melee" },
-    Default = { "Sword", "Bow" },
-    MultiSelect = true,
-    Flag = "AllowedWeapons",
-    Callback = function(selected)
-        print("Allowed weapons:", joinValues(selected))
-    end,
-})
-
-local movementTab = playerSection:CreateTab("Movement", "rbxassetid://10734898355")
-local movementControls = movementTab:CreateSection({
-    Title = "Movement Controls",
-    Description = "Speed, flight, and teleport settings.",
-})
-
-local walkSpeedSlider = movementControls:Slider({
-    Name = "Walk Speed",
-    Description = "Applies to the local Humanoid when available.",
+local row2 = sec1:CreateRow({ 0.54, 0.46 })
+local walkSpeedSlider = row2:Slider({
+    Name = "Walkspeed",
     Min = 16,
     Max = 200,
     Default = 16,
     Increment = 1,
     Flag = "WalkSpeed",
     Callback = function(value)
+        if statusCard then
+            statusCard:SetValue("Speed: " .. tostring(value))
+        end
         local humanoid = getHumanoid()
         if humanoid then
             humanoid.WalkSpeed = value
@@ -265,50 +807,55 @@ local walkSpeedSlider = movementControls:Slider({
     end,
 })
 
-local flyKeybind = movementControls:Keybind({
-    Name = "Fly Toggle",
-    Description = "Keybind selector and global key callback.",
+local flyKeybind = row2:Keybind({
+    Name = "Teleport Bind",
     Default = Enum.KeyCode.F,
     Flag = "FlyKeybind",
     Callback = function()
+        if statusCard then
+            statusCard:SetValue("Keybind: Triggered")
+        end
         window:Notify({
             Title = "Keybind",
-            Description = "Fly keybind callback fired.",
+            Description = "Triggered teleport keybind action.",
             Duration = 2,
         })
     end,
 })
 
-local teleportBox = movementControls:TextBox({
-    Name = "Teleport Target",
-    Desc = "TextBox with placeholder, SetText, GetText, and Focus support.",
-    Default = "",
-    Placeholder = "Player name...",
-    ClearOnFocus = false,
-    Flag = "TeleportTarget",
-    Callback = function(text, enterPressed)
-        if enterPressed and text ~= "" then
-            window:Notify({
-                Title = "Teleport",
-                Description = "Requested target: " .. text,
-                Duration = 2,
-            })
+local sec2 = generalSub:CreateSection("SECTION 2: Selection & Inputs")
+local row3 = sec2:CreateRow({ 0.5, 0.5 })
+
+local targetDropdown = row3:Dropdown({
+    Name = "Select Region",
+    Inline = true,
+    Options = { "North America", "Europe", "South America", "Asia Pacific" },
+    DefaultOptionIcon = "rbxassetid://88132848916505",
+    Default = "North America",
+    Search = true,
+    Flag = "TargetRegion",
+    Callback = function(selected)
+        if statusCard then
+            statusCard:SetValue("Region: " .. tostring(selected))
         end
     end,
 })
 
-local appearanceTab = uiSection:CreateTab("Appearance", "rbxassetid://10734898355")
-local themeSection = appearanceTab:CreateSection({
-    Title = "Theme and Text",
-    Description = "Customize accent colors and display text.",
-})
-
-local accentPicker = themeSection:ColorPicker({
+local accentPicker = row3:ColorPicker({
     Name = "Accent Color",
-    Description = "ColorPicker plus SetTheme example.",
     Default = themeSnapshot.Accent,
     Flag = "AccentColor",
     Callback = function(color)
+        if statusCard then
+            statusCard:SetValue(
+                string.format(
+                    "RGB(%d,%d,%d)",
+                    math.round(color.R * 255),
+                    math.round(color.G * 255),
+                    math.round(color.B * 255)
+                )
+            )
+        end
         Library.SetTheme({
             Accent = color,
             Toggle = {
@@ -318,20 +865,23 @@ local accentPicker = themeSection:ColorPicker({
                 Timer = color,
             },
         })
-        print("Accent changed:", color)
     end,
 })
 
-local statusBox = themeSection:TextBox({
-    Name = "Status Message",
-    Description = "Press Enter to show the text in a notification.",
-    Default = "Ready",
-    Placeholder = "Type a status...",
+local row4 = sec2:CreateRow({ 0.5, 0.5 })
+local statusBox = row4:TextBox({
+    Name = "Custom Value",
+    Inline = true,
+    Default = "",
+    Placeholder = "Enter custom value...",
     Flag = "StatusMessage",
     Callback = function(text, enterPressed)
-        if enterPressed then
+        if enterPressed and text ~= "" then
+            if statusCard then
+                statusCard:SetValue(text)
+            end
             window:Notify({
-                Title = "Status",
+                Title = "Status Updated",
                 Description = text,
                 Duration = 2,
             })
@@ -339,74 +889,96 @@ local statusBox = themeSection:TextBox({
     end,
 })
 
-local infoParagraph = themeSection:Paragraph({
+local infoParagraph = row4:Paragraph({
     Title = "Library Info",
-    Content = "Version: " .. tostring(libraryInfo.Version) .. "\nAuthor: " .. tostring(
-        libraryInfo.Author
-    ) .. "\nComponents: " .. joinValues(libraryInfo.Components),
+    Content = "Version: " .. tostring(libraryInfo.Version) .. "  •  " .. tostring(
+        #libraryInfo.Components
+    ) .. " Components ready.",
 })
 
-local previewImage = themeSection:Image({
+local sec3 = generalSub:CreateSection("SECTION 3: Status")
+local row5 = sec3:CreateRow({ 0.45, 0.55 })
+statusCard = row5:StatusCard({
+    Label = "Active Component:",
+    Value = "Ready",
+})
+
+-- Visuals Sub-Tab (MultiSelect Dropdown + Executor Image Component)
+local visSec = visualsSub:CreateSection("SECTION 1: Visuals & Media")
+local weaponsDropdown = visSec:Dropdown({
+    Name = "Allowed Weapons",
+    Description = "Multi-select dropdown with icons and search.",
+    Options = { "Sword", "Bow", "Magic", "Melee" },
+    DefaultOptionIcon = "rbxassetid://88132848916505",
+    Default = { "Sword", "Bow" },
+    MultiSelect = true,
+    Search = true,
+    Flag = "AllowedWeapons",
+    Callback = function(selected)
+        print("Allowed weapons:", joinValues(selected))
+    end,
+})
+
+local fovSlider = visSec:Slider({
+    Name = "FOV Radius",
+    Min = 30,
+    Max = 360,
+    Default = 140,
+    Increment = 5,
+    Flag = "VisualFov",
+    Callback = function() end,
+})
+local _ = fovSlider
+
+local previewImage = visSec:Image({
     Image = "rbxassetid://10709775704",
     AspectRatio = "16:9",
-    Radius = 6,
+    Radius = 8,
     ScaleType = Enum.ScaleType.Fit,
 })
 
-local runtimeTab = uiSection:CreateTab("Runtime API", "rbxassetid://10723356507")
-local runtimeSection = runtimeTab:CreateSection({
+-- Runtime API Sub-Tab
+local runtimeSection = runtimeSub:CreateSection({
     Title = "Programmatic Methods",
-    Description = "Set values, block/unblock controls, and manage window state at runtime.",
+    Description = "Set values, block/unblock controls, update HUDs, and manage window state at runtime.",
 })
 
 runtimeSection:Button({
     Name = "Set Example Values",
-    Description = "Programmatic setters keep working even when components are blocked.",
+    Variant = "Primary",
     Callback = function()
+        espToggle:SetValue(true)
         autoFarmToggle:SetValue(true)
-        damageSlider:SetValue(7)
         walkSpeedSlider:SetValue(32)
-        targetDropdown:SetValue("Lowest HP")
+        targetDropdown:SetValue("South America")
         weaponsDropdown:SetValue({ "Sword", "Magic" })
         flyKeybind:SetKey(Enum.KeyCode.G)
-        accentPicker:SetColor(Color3.fromRGB(255, 120, 80))
-        teleportBox:SetText("ExamplePlayer")
+        accentPicker:SetColor(Color3.fromRGB(255, 255, 255))
         statusBox:SetText("Updated from code")
         actionButton:SetText("Updated Action")
-        actionButton:SetIcon("rbxassetid://10747384394")
-        actionButton:SetCallback(function()
-            window:Notify({
-                Title = "Updated Action",
-                Description = "SetCallback replaced the original callback.",
-                Duration = 2,
-            })
-        end)
         infoParagraph:SetTitle("Runtime API Updated")
-        infoParagraph:SetContent("Values were updated programmatically at " .. os.date("%X"))
+        infoParagraph:SetContent("Updated programmatically at " .. os.date("%X"))
         previewImage:SetImage("rbxassetid://10734898355")
         previewImage:SetAspectRatio("4:3")
         previewImage:SetRadius(10)
-        previewImage:SetScaleType(Enum.ScaleType.Crop)
     end,
 })
 
 runtimeSection:Button({
     Name = "Block Showcase Controls",
-    Description = "Adds the shared blocked overlay to several controls.",
     Callback = function()
         autoFarmToggle:Block("Blocked by example")
-        damageSlider:Block("Blocked by example")
+        walkSpeedSlider:Block("Blocked by example")
         targetDropdown:Block("Blocked by example")
         weaponsDropdown:Block("Blocked by example")
         flyKeybind:Block("Blocked by example")
         accentPicker:Block("Blocked by example")
-        teleportBox:Block("Blocked by example")
         statusBox:Block("Blocked by example")
         actionButton:Block("Blocked by example")
 
         window:Notify({
             Title = "Controls Blocked",
-            Description = "Slider blocked: " .. tostring(damageSlider:IsBlocked()),
+            Description = "Slider blocked: " .. tostring(walkSpeedSlider:IsBlocked()),
             Duration = 3,
         })
     end,
@@ -414,31 +986,29 @@ runtimeSection:Button({
 
 runtimeSection:Button({
     Name = "Unblock Showcase Controls",
-    Description = "Removes the shared blocked overlay.",
     Callback = function()
         autoFarmToggle:Unblock()
-        damageSlider:Unblock()
+        walkSpeedSlider:Unblock()
         targetDropdown:Unblock()
         weaponsDropdown:Unblock()
         flyKeybind:Unblock()
         accentPicker:Unblock()
-        teleportBox:Unblock()
         statusBox:Unblock()
         actionButton:Unblock()
     end,
 })
 
 runtimeSection:Button({
-    Name = "Focus Status TextBox",
-    Description = "TextBox:Focus() no-ops while blocked.",
+    Name = "Reset Theme to Monochrome",
     Callback = function()
-        statusBox:Focus()
+        Library.ResetTheme()
+        local defaultTheme = Library.GetTheme()
+        accentPicker:SetColor(defaultTheme.Accent)
     end,
 })
 
-runtimeTab:Button({
+runtimeSection:Button({
     Name = "Toggle Window For One Second",
-    Description = "Calls window:Toggle() directly.",
     Callback = function()
         window:Toggle()
         task.delay(1, function()
@@ -447,27 +1017,65 @@ runtimeTab:Button({
     end,
 })
 
-runtimeSection:Button({
-    Name = "Reset Theme",
-    Description = "Calls Library.ResetTheme() and restores the picker color.",
-    Callback = function()
-        Library.ResetTheme()
-        local defaultTheme = Library.GetTheme()
-        accentPicker:SetColor(defaultTheme.Accent)
+-- ============================================================================
+-- 5. Controls Tab (Live DynamicIsland & External Tracker Controls)
+-- ============================================================================
+local interactiveSection = controlsTab:CreateSection({
+    Title = "External HUD & Telemetry Controls",
+    Description = "Customize DynamicIsland telemetry, docking, and TrackerCard readouts.",
+})
+
+interactiveSection:Slider({
+    Name = "Tracker Farm Rate",
+    Min = 1,
+    Max = 40,
+    Default = 14,
+    Increment = 1,
+    Flag = "ExampleFarmRate",
+    Callback = function(value)
+        if trackerCard then
+            trackerCard:UpdateMetric(1, tostring(value) .. ".2k/h", "+2.4k vs avg")
+        end
     end,
 })
 
-local configTab = settingsSection:CreateTab("Config", "rbxassetid://10723356507")
-local configSection = configTab:CreateConfigSection()
+interactiveSection:TextBox({
+    Name = "Custom Island Title",
+    Default = "",
+    Placeholder = "Update DynamicIsland title on Enter...",
+    Callback = function(text, enterPressed)
+        if enterPressed and text ~= "" then
+            dynamicIsland:Configure({ Title = text })
+        end
+    end,
+})
 
-local manualConfigSection = configTab:CreateSection({
+interactiveSection:Button({
+    Name = "Dock DynamicIsland Top",
+    Callback = function()
+        dynamicIsland:DockTo(window)
+    end,
+})
+
+interactiveSection:Button({
+    Name = "Reset DynamicIsland Center",
+    Callback = function()
+        dynamicIsland:ReturnToTopCenter(true)
+    end,
+})
+
+-- ============================================================================
+-- 6. Settings Tab (Built-in Config Manager + Manual Config API)
+-- ============================================================================
+local configSection = settingsTab:CreateConfigSection()
+
+local manualConfigSection = settingsTab:CreateSection({
     Title = "Manual Config API",
-    Description = "Direct config save/load/delete via window methods.",
+    Description = "Direct config save/load/delete and autoload controls.",
 })
 
 manualConfigSection:Button({
     Name = "Save ExampleManual",
-    Description = "Calls window:SaveConfig().",
     Callback = function()
         window:SaveConfig("ExampleManual")
         configSection.RefreshConfigs()
@@ -476,29 +1084,16 @@ manualConfigSection:Button({
 
 manualConfigSection:Button({
     Name = "Load ExampleManual",
-    Description = "Calls window:LoadConfig().",
     Callback = function()
         window:LoadConfig("ExampleManual")
     end,
 })
 
 manualConfigSection:Button({
-    Name = "Delete ExampleManual",
-    Description = "Calls window:DeleteConfig().",
-    Callback = function()
-        if window:DeleteConfig("ExampleManual") then
-            configSection.RefreshConfigs()
-        end
-    end,
-})
-
-manualConfigSection:Button({
     Name = "Print Available Configs",
-    Description = "Calls window:GetConfigs().",
     Callback = function()
         local configs = window:GetConfigs()
-        local message = #configs > 0 and joinValues(configs) or "No configs found"
-        print("Available configs:", message)
+        local message = if #configs > 0 then joinValues(configs) else "No configs found"
         window:Notify({
             Title = "Configs",
             Description = message,
@@ -509,7 +1104,6 @@ manualConfigSection:Button({
 
 manualConfigSection:Toggle({
     Name = "Manual Auto Save",
-    Description = "Calls window:SetAutoSave(). Requires executor file APIs.",
     Default = false,
     Callback = function(enabled)
         window:SetAutoSave(enabled)
@@ -518,9 +1112,36 @@ manualConfigSection:Toggle({
 
 manualConfigSection:Toggle({
     Name = "Manual Auto Load",
-    Description = "Calls window:SetAutoLoad() and window:GetAutoLoad().",
     Default = window:GetAutoLoad(),
     Callback = function(enabled)
         window:SetAutoLoad(enabled)
     end,
 })
+
+-- ============================================================================
+-- 7. Live Telemetry Loop & Initial Tab Selection
+-- ============================================================================
+task.spawn(function()
+    while uptimeValLbl and uptimeValLbl.Parent do
+        local serverSec = workspace.DistributedGameTime
+        uptimeValLbl.Text = formatClockHms(serverSec)
+
+        if trackerCard then
+            local pingMs = 0
+            pcall(function()
+                local dp = Stats.Network.ServerStatsItem["Data Ping"]
+                pingMs = math.max(0, math.round((dp :: any):GetValue()))
+            end)
+            trackerCard:UpdateMetric(
+                3,
+                tostring(pingMs) .. "ms",
+                if pingMs < 100 then "• Stable" else "• Elevated"
+            )
+            trackerCard:SetFooter("Uptime: " .. formatClockHms(serverSec))
+        end
+
+        task.wait(1)
+    end
+end)
+
+window:SelectTab(dashboardTab)

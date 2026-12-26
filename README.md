@@ -1,6 +1,6 @@
 # Arcylic-Modded
 
-Arcylic-Modded is a Roblox UI library based on AcrylicUI. It provides a draggable acrylic-style window, sidebar sections, tabs, interactive components, notifications, config profiles, theme helpers, and icon pack support.
+Arcylic-Modded is a Roblox UI library based on AcrylicUI. It provides a draggable monochrome acrylic-style window with smart screen alignment guides, sidebar navigation, sub-tabs, bento row layouts, interactive components, an external DynamicIsland telemetry HUD, an external Left/Right dockable TrackerCard HUD, notifications, config profiles, reactive theme hooks, URL image caching, and icon pack support.
 
 ## Usage
 
@@ -35,9 +35,10 @@ Creates a window with table-based options.
 
 ```lua
 local window = Library.CreateWindow({
-    Title = "My Hub",
+    Title = "Welcome!",
+    Subtitle = "my.hub",
     ConfigFolder = "MyHubConfigs",
-    Size = { Width = 560, Height = 460 },
+    Size = { Width = 760, Height = 520 },
     ToggleKey = Enum.KeyCode.RightControl,
     ClampToViewport = true,
 })
@@ -48,6 +49,7 @@ local window = Library.CreateWindow({
 - `Library.SetTheme(overrides)` applies partial theme overrides.
 - `Library.ResetTheme()` restores default theme colors.
 - `Library.GetTheme()` returns a snapshot of the current theme.
+- `Library.OnThemeChanged(callback)` subscribes to live theme updates.
 - `Library.GetInfo()` returns version, author, and component names.
 - `Library.AddIcons(packName, iconsData)` registers a local custom icon pack.
 - `Library.SetIconsType(iconType)` changes the default pack used by bare icon names.
@@ -57,9 +59,11 @@ local window = Library.CreateWindow({
 Window methods:
 
 - `window:SetToggleKey(keyCode)` changes the key used to show or hide the UI.
-- `window:Toggle()` toggles visibility.
+- `window:Toggle()` toggles visibility (smooth close animation restores docked `DynamicIsland` to top-center).
 - `window:Notify(config)` shows a notification.
 - `window:CreateSection(name)` creates a sidebar section.
+- `window:CreateDynamicIsland(config)` creates an external top-center HUD dockable to the top of the window.
+- `window:CreateTrackerCard(config)` creates an external floating telemetry card dockable to the Left or Right side of the window.
 - `window:Destroy()` destroys the UI and disconnects resources.
 - `window:SaveConfig(configName)` saves flagged component values.
 - `window:LoadConfig(configName)` loads flagged component values.
@@ -101,9 +105,23 @@ local controls = combatTab:CreateSection({
 })
 ```
 
+### Sub-Tabs and Bento Rows
+
+Tabs support sub-tabs (`tab:CreateSubTab(name)`) and multi-column bento rows (`CreateRow`, `StatusCard`, `CreateCardRow`, `ItemRow`).
+
+```lua
+local generalSub = combatTab:CreateSubTab("General")
+local sec = generalSub:CreateSection("SECTION 1: Controls")
+local row = sec:CreateRow({ 0.5, 0.25, 0.25 })
+
+row:Button({ Name = "Execute", Variant = "Primary", Callback = function() end })
+row:Toggle({ Name = "ESP", Default = true, Callback = function(v) end })
+row:Toggle({ Name = "Auto Farm", Default = false, Callback = function(v) end })
+```
+
 ### Button
 
-Runs a callback when clicked. Supports text, description, icon, callback replacement, and blocking.
+Runs a callback when clicked. Supports `Variant` (`"Primary"` / `"Secondary"`), text, description, icon, callback replacement, and blocking.
 
 ```lua
 local button = controls:Button({
@@ -255,6 +273,58 @@ paragraph:SetTitle("Updated Info")
 paragraph:SetContent("Updated content.")
 ```
 
+### Image
+
+Displays an image from an asset ID, numeric ID, or HTTP/HTTPS URL (cached locally via `MediaManager` in executor environments).
+
+```lua
+local preview = controls:Image({
+    Image = "rbxassetid://10709775704",
+    AspectRatio = "16:9",
+    Radius = 8,
+    ScaleType = Enum.ScaleType.Fit,
+})
+
+preview:SetImage("https://example.com/banner.png")
+```
+
+### DynamicIsland (External HUD)
+
+Floating top telemetry bar with FPS, ping, playtime, executor badge, optional downward status drawer, smart screen alignment, and top magnetic docking to `window`.
+
+```lua
+local island = window:CreateDynamicIsland({
+    Title = "Acrylic UI",
+    Duration = 4,
+})
+
+island:ShowStatus({
+    Title = "AutoFarm Status",
+    Zone = "Zone 4",
+    Multiplier = "2x EXP",
+    Rate = "4,820 EXP/min",
+    Items = 128,
+    State = "Active",
+    Duration = 4,
+})
+```
+
+### TrackerCard (External HUD)
+
+External draggable 3-band telemetry card (header + status badge, 2×2 stat grid, 3-readout footer) with smart alignment guides and Left/Right magnetic docking to `window`.
+
+```lua
+local tracker = window:CreateTrackerCard({
+    Title = "AutoFarm Tracker v2.4",
+    Subtitle = "Zone 4: Highlands",
+    StatusText = "Running",
+    DockEdge = "Right",
+})
+
+tracker:UpdateMetric(1, "16.4k/h", "+3.1k vs avg")
+tracker:DockTo(window, "Left")
+```
+
 ### Config Section
 
 Creates a built-in config manager with name input, config selector, save, load, delete, refresh, auto-save, and auto-load controls.
@@ -339,7 +409,7 @@ Remote pack names are resolved through the icon resolver with HTTP and `loadstri
 
 ## Exemple
 
-See [`Exemple.lua`](Exemple.lua) in the repository root for a complete executor example. It demonstrates window creation, sections, tabs, every UI element, descriptions, config save/load, auto-save, auto-load, theme APIs, notifications, icon packs, custom icons, and runtime block/unblock methods.
+See [`Exemple.lua`](Exemple.lua) in the repository root for a complete executor example. It demonstrates the redesigned window with sidebar navigation and dashboard hub cards, sub-tabs and bento row layouts, every interactive component (with icons and inline layouts), `Image`, `DynamicIsland` top-docked telemetry HUD, external Left/Right magnetic-dockable `TrackerCard`, config save/load/auto-load, reactive `OnThemeChanged` hooks, notifications, icon packs, custom icons, and runtime block/unblock methods.
 
 `Exemple.lua` is intended for executor environments. Studio and published Roblox experiences should use the ModuleScript `require(...)` setup.
 
