@@ -75,7 +75,7 @@ function ContentSection.new(tab, config)
     local headerHeight = hasDescription and 42 or 22
 
     local self = BaseComponent.new(ContentSection, {
-        Parent = tab._content,
+        Parent = tab._body or tab._content,
         Size = UDim2.new(1, 0, 0, 0),
         BackgroundTransparency = 1,
         Corner = false,
@@ -134,6 +134,10 @@ function ContentSection.new(tab, config)
             if type(actionCallback) == "function" then
                 actionCallback()
             end
+        end)
+
+        self:OnThemeChanged(function()
+            actionBtn.TextColor3 = Colors.Link or Colors.Accent
         end)
     end
 

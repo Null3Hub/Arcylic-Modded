@@ -134,6 +134,56 @@ function Colors:SetTheme(overrides: { [string]: any })
         end
     end
 
+    if typeof(overrides.Accent) == "Color3" then
+        local accent: Color3 = overrides.Accent
+        local isFactoryWhite = math.abs(accent.R - 1) < 0.01
+            and math.abs(accent.G - 1) < 0.01
+            and math.abs(accent.B - 1) < 0.01
+
+        local toggleOverride = if type(overrides.Toggle) == "table" then overrides.Toggle else nil
+        if not (toggleOverride and toggleOverride.Enabled ~= nil) then
+            self.Toggle.Enabled = accent
+        end
+        if not (toggleOverride and toggleOverride.Circle ~= nil) then
+            local luminance = 0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B
+            self.Toggle.Circle = if luminance > 0.68
+                then Color3.fromRGB(20, 20, 20)
+                else Color3.fromRGB(255, 255, 255)
+        end
+
+        if overrides.Success == nil then
+            self.Success = accent
+        end
+        if overrides.Link == nil then
+            self.Link = if isFactoryWhite
+                    and self._defaults
+                    and self._defaults.Link
+                then self._defaults.Link
+                else accent
+        end
+        if overrides.AccentBorder == nil then
+            self.AccentBorder = if isFactoryWhite
+                    and self._defaults
+                    and self._defaults.AccentBorder
+                then self._defaults.AccentBorder
+                else self.Border:Lerp(accent, 0.72)
+        end
+        if overrides.AccentSurface == nil then
+            self.AccentSurface = if isFactoryWhite
+                    and self._defaults
+                    and self._defaults.AccentSurface
+                then self._defaults.AccentSurface
+                else self.Secondary:Lerp(accent, 0.22)
+        end
+
+        local notifOverride = if type(overrides.Notification) == "table"
+            then overrides.Notification
+            else nil
+        if not (notifOverride and notifOverride.Timer ~= nil) then
+            self.Notification.Timer = accent
+        end
+    end
+
     emitThemeChanged()
 end
 

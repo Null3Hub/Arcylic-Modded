@@ -380,6 +380,7 @@ function Create.ComponentLabel(
         TextColor3 = Constants.Colors.Text,
         Text = text,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = if hasDescription
             then UDim2.new(

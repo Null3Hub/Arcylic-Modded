@@ -720,6 +720,7 @@ local row1 = sec1:CreateRow({ 0.44, 0.28, 0.28 })
 
 local actionButton = row1:Button({
     Name = "Run Action",
+    Tooltip = "Executes the primary hub action and pushes Dynamic Island telemetry.",
     Variant = "Primary",
     Icon = "example:layered",
     Callback = function()

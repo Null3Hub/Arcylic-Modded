@@ -95,13 +95,13 @@ function ColorPicker.new(parent: Instance, config, window)
     self._svDragging = false
     self._hueDragging = false
 
-    Create.ComponentLabel(self._frame, name, hasDescription, 120)
+    local titleLabel = Create.ComponentLabel(self._frame, name, hasDescription, 142)
 
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
-        UDim2.new(1, -120, 0, Sizes.Component.DescriptionHeight or 14)
+        UDim2.new(1, -142, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
     local hexBadge = Create.Instance("Frame", {
@@ -186,7 +186,13 @@ function ColorPicker.new(parent: Instance, config, window)
     end
 
     local function syncHexBadgeWidth()
-        hexBadge.Visible = self._frame.AbsoluteSize.X >= 235
+        local showHex = self._frame.AbsoluteSize.X >= 235
+        hexBadge.Visible = showHex
+        local rightPad = if showHex then 142 else 76
+        titleLabel.Size = UDim2.new(1, -rightPad, 0, titleLabel.Size.Y.Offset)
+        if descLabel then
+            descLabel.Size = UDim2.new(1, -rightPad, 0, Sizes.Component.DescriptionHeight or 14)
+        end
     end
     syncHexBadgeWidth()
     self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncHexBadgeWidth)
@@ -813,6 +819,18 @@ function ColorPicker.new(parent: Instance, config, window)
             self:SetColor(value)
         end
     end)
+
+    local labels = { titleLabel }
+    if descLabel then
+        table.insert(labels, descLabel)
+    end
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = labels,
+        Trigger = previewBtn,
+    })
 
     refreshControlsUI()
     return self

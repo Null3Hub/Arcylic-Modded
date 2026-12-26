@@ -96,6 +96,10 @@ function Bento.SectionHeader(parent: Instance, config)
                 actionCallback()
             end
         end)
+
+        header:OnThemeChanged(function()
+            actionBtn.TextColor3 = Colors.Link or Colors.Accent
+        end)
     end
 
     function header:SetTitle(newTitle: string)
@@ -496,6 +500,12 @@ function Bento.ItemRow(parent: Instance, window, config)
     })
     Create.Corner(progressFill, Sizes.Corner.Full)
 
+    if config.BadgeColor == nil then
+        mainCard:OnThemeChanged(function()
+            badgeFrame.BackgroundColor3 = Colors.Success or Colors.Accent
+        end)
+    end
+
     local percentLabel = Create.Instance("TextLabel", {
         Name = "Percent",
         FontFace = Fonts.Medium,
@@ -788,6 +798,17 @@ function Bento.StatusCard(parent: Instance, window, config)
         end
     end
 
+    card:OnThemeChanged(function()
+        card._frame.BackgroundColor3 = Colors.Secondary
+        if card._stroke then
+            card._stroke.Color = Colors.Border
+        end
+        titleLabel.TextColor3 = Colors.TextDark
+        if config.ValueColor == nil then
+            valueLabel.TextColor3 = Colors.Text
+        end
+    end)
+
     return card
 end
 
@@ -1016,6 +1037,7 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         Blockable = true,
     })
 
+    local descLabel: TextLabel? = nil
     if isPrimary and not hasDescription then
         local centerGroup = Create.Instance("Frame", {
             Name = "CenteredContent",
@@ -1054,6 +1076,7 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
             TextColor3 = Colors.Text,
             Text = name,
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             BackgroundTransparency = 1,
             TextSize = Fonts.Size.Normal,
             AutomaticSize = Enum.AutomaticSize.X,
@@ -1061,6 +1084,19 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
             LayoutOrder = 2,
             Parent = centerGroup,
         })
+
+        local labelConstraint = Create.Instance("UISizeConstraint", {
+            MaxSize = Vector2.new(9999, 9999),
+            Parent = self._label,
+        })
+        local function syncPrimaryLabelMaxSize()
+            local frameW = self._frame.AbsoluteSize.X
+            if frameW > 0 then
+                labelConstraint.MaxSize = Vector2.new(math.max(24, frameW - 52), 9999)
+            end
+        end
+        syncPrimaryLabelMaxSize()
+        self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncPrimaryLabelMaxSize)
     else
         -- Button label
         self._label = Create.ComponentLabel(
@@ -1071,7 +1107,7 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         )
 
         -- Description
-        Create.Description(
+        descLabel = Create.Description(
             self._frame,
             description,
             UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
@@ -1136,36 +1172,81 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         self._callback()
     end)
 
-    local normalStrokeColor = if isPrimary
-        then (Colors.AccentBorder or Colors.Accent)
-        else Colors.Border
-    local hoverStrokeColor = Colors.AccentBorder or Colors.TextDark
-    local normalIconColor = if isPrimary then Colors.Accent else Colors.TextDark
+    local function getNormalBgColor()
+        return if isPrimary then (Colors.AccentSurface or Colors.Secondary) else Colors.Secondary
+    end
+
+    local function getNormalStrokeColor()
+        return if isPrimary then (Colors.AccentBorder or Colors.Accent) else Colors.Border
+    end
+
+    local function getHoverStrokeColor()
+        return Colors.AccentBorder or Colors.TextDark
+    end
+
+    local function getNormalIconColor()
+        return if isPrimary then Colors.Accent else Colors.TextDark
+    end
+
+    self._hovered = false
 
     self:Connect(self._button.MouseEnter, function()
+        self._hovered = true
         if self._blocked then
             return
         end
         Tween.Create(self._frame, { BackgroundTransparency = hoverTransparency }, "Fast")
         if self._stroke then
-            Tween.Create(self._stroke, { Color = hoverStrokeColor }, "Fast")
+            Tween.Create(self._stroke, { Color = getHoverStrokeColor() }, "Fast")
         end
         if self._icon then
-            Tween.Create(self._icon, { ImageColor3 = Colors.Text }, "Fast")
+            Tween.Create(
+                self._icon,
+                { ImageColor3 = if isPrimary then Colors.Accent else Colors.Text },
+                "Fast"
+            )
         end
     end)
 
     self:Connect(self._button.MouseLeave, function()
+        self._hovered = false
         if self._blocked then
             return
         end
         Tween.Create(self._frame, { BackgroundTransparency = normalTransparency }, "Fast")
         if self._stroke then
-            Tween.Create(self._stroke, { Color = normalStrokeColor }, "Fast")
+            Tween.Create(self._stroke, { Color = getNormalStrokeColor() }, "Fast")
         end
         if self._icon then
-            Tween.Create(self._icon, { ImageColor3 = normalIconColor }, "Fast")
+            Tween.Create(self._icon, { ImageColor3 = getNormalIconColor() }, "Fast")
         end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = getNormalBgColor()
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then getHoverStrokeColor()
+                else getNormalStrokeColor()
+        end
+        if self._icon then
+            self._icon.ImageColor3 = if self._hovered and not isPrimary
+                then Colors.Text
+                else getNormalIconColor()
+        end
+        if self._label then
+            self._label.TextColor3 = Colors.Text
+        end
+    end)
+
+    self:BindTooltip(function()
+        return {
+            Title = self._label.Text,
+            Text = description,
+            Tooltip = config.Tooltip,
+            Labels = if descLabel then { self._label, descLabel } else { self._label },
+            Trigger = self._button,
+        }
     end)
 
     return self
@@ -1284,13 +1365,13 @@ function ColorPicker.new(parent: Instance, config, window)
     self._svDragging = false
     self._hueDragging = false
 
-    Create.ComponentLabel(self._frame, name, hasDescription, 120)
+    local titleLabel = Create.ComponentLabel(self._frame, name, hasDescription, 142)
 
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
-        UDim2.new(1, -120, 0, Sizes.Component.DescriptionHeight or 14)
+        UDim2.new(1, -142, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
     local hexBadge = Create.Instance("Frame", {
@@ -1375,7 +1456,13 @@ function ColorPicker.new(parent: Instance, config, window)
     end
 
     local function syncHexBadgeWidth()
-        hexBadge.Visible = self._frame.AbsoluteSize.X >= 235
+        local showHex = self._frame.AbsoluteSize.X >= 235
+        hexBadge.Visible = showHex
+        local rightPad = if showHex then 142 else 76
+        titleLabel.Size = UDim2.new(1, -rightPad, 0, titleLabel.Size.Y.Offset)
+        if descLabel then
+            descLabel.Size = UDim2.new(1, -rightPad, 0, Sizes.Component.DescriptionHeight or 14)
+        end
     end
     syncHexBadgeWidth()
     self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncHexBadgeWidth)
@@ -2003,6 +2090,18 @@ function ColorPicker.new(parent: Instance, config, window)
         end
     end)
 
+    local labels = { titleLabel }
+    if descLabel then
+        table.insert(labels, descLabel)
+    end
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = labels,
+        Trigger = previewBtn,
+    })
+
     refreshControlsUI()
     return self
 end
@@ -2125,7 +2224,7 @@ function ContentSection.new(tab, config)
     local headerHeight = hasDescription and 42 or 22
 
     local self = BaseComponent.new(ContentSection, {
-        Parent = tab._content,
+        Parent = tab._body or tab._content,
         Size = UDim2.new(1, 0, 0, 0),
         BackgroundTransparency = 1,
         Corner = false,
@@ -2184,6 +2283,10 @@ function ContentSection.new(tab, config)
             if type(actionCallback) == "function" then
                 actionCallback()
             end
+        end)
+
+        self:OnThemeChanged(function()
+            actionBtn.TextColor3 = Colors.Link or Colors.Accent
         end)
     end
 
@@ -2747,13 +2850,13 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
     end
 
     -- Description
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.SectionHeaderHeight or 25),
         UDim2.new(
             1,
-            -(DropdownSizes.DescriptionRightPadding or 155),
+            -(DropdownSizes.DescriptionRightPadding or 162),
             0,
             Sizes.Component.DescriptionHeight or 14
         )
@@ -2785,7 +2888,7 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
 
     if not self._inline then
         Create.Corner(self._display, Sizes.Corner.Medium)
-        Create.Stroke(self._display)
+        self._displayStroke = Create.Stroke(self._display)
     end
 
     -- Selected label
@@ -2854,8 +2957,11 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
+    self._optionEntries = {}
 
     self:Connect(toggleBtn.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -2866,6 +2972,7 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
     end)
 
     self:Connect(toggleBtn.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
@@ -2873,6 +2980,49 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
             end
             if not self._expanded then
                 Tween.Create(self._arrow, { ImageColor3 = Colors.TextDark }, "Fast")
+            end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._display and not self._inline then
+            self._display.BackgroundColor3 = Colors.SurfaceElevated or Colors.Secondary
+        end
+        if self._displayStroke then
+            self._displayStroke.Color = Colors.Border
+        end
+        if self._selectedLabel then
+            self._selectedLabel.TextColor3 = Colors.Text
+        end
+        if self._arrow then
+            self._arrow.ImageColor3 = if self._expanded or self._hovered
+                then Colors.Text
+                else Colors.TextDark
+        end
+        if self._optionsContainer then
+            self._optionsContainer.BackgroundColor3 = Colors.Background
+        end
+        if self._popupStroke then
+            self._popupStroke.Color = Colors.Border
+        end
+        for _, entry in ipairs(self._optionEntries) do
+            local isSel = self:_IsSelected(entry.Option)
+            if entry.Indicator and entry.Indicator.Parent then
+                entry.Indicator.BackgroundColor3 = Colors.Accent or Colors.Text
+            end
+            if entry.Icon and entry.Icon.Parent then
+                entry.Icon.ImageColor3 = if isSel
+                    then (Colors.Accent or Colors.Text)
+                    else Colors.TextDark
+            end
+            if entry.Text and entry.Text.Parent then
+                entry.Text.TextColor3 = if isSel then Colors.Text else Colors.TextDark
             end
         end
     end)
@@ -2941,6 +3091,29 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         elseif type(value) == "string" then
             self:SetValue(value, true)
         end
+    end)
+
+    self:BindTooltip(function()
+        if self._inline then
+            return {
+                Title = self:_GetFormattedDisplayText(),
+                Text = description,
+                Tooltip = config.Tooltip,
+                Labels = { self._selectedLabel },
+                Trigger = toggleBtn,
+            }
+        end
+
+        local labels = { self._label, self._selectedLabel }
+        if descLabel then
+            table.insert(labels, descLabel)
+        end
+        return {
+            Title = self._name,
+            Text = description,
+            Tooltip = config.Tooltip,
+            Labels = labels,
+        }
     end)
 
     return self
@@ -3277,6 +3450,7 @@ function Dropdown:_PopulateOptions()
             child:Destroy()
         end
     end
+    self._optionEntries = {}
 
     local filteredOptions = self:_GetFilteredOptions()
     local hasOptions = #filteredOptions > 0
@@ -3359,6 +3533,13 @@ function Dropdown:_PopulateOptions()
             Size = UDim2.new(1, -(textLeft + (DropdownSizes.OptionTextRightPadding or 10)), 1, 0),
             ZIndex = POPUP_ZINDEX + 2,
             Parent = optionBtn,
+        })
+
+        table.insert(self._optionEntries, {
+            Option = option,
+            Indicator = selectedIndicator,
+            Icon = optionIcon,
+            Text = optionText,
         })
 
         if animateEntries then
@@ -6074,13 +6255,13 @@ function Keybind.new(parent: Instance, config, window)
         Window = window,
     })
 
-    Create.ComponentLabel(self._frame, name, hasDescription)
+    self._titleLabel = Create.ComponentLabel(self._frame, name, hasDescription, 90)
 
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
-        UDim2.new(0, KeybindSizes.LabelWidth or 200, 0, Sizes.Component.DescriptionHeight or 14)
+        UDim2.new(1, -90, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
     self._box = Create.Instance("Frame", {
@@ -6178,13 +6359,20 @@ function Keybind.new(parent: Instance, config, window)
             self._label.Text = displayText
             Tween.Create(self._label, { TextColor3 = Colors.TextDark }, "Fast")
             Tween.Create(boxStroke, { Color = Colors.Border, Transparency = 0.2 }, "Fast")
+            local padRight = w + 28
+            self._titleLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.LabelHeight or 20)
+            if descLabel then
+                descLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.DescriptionHeight or 14)
+            end
         end
     end
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -6194,11 +6382,29 @@ function Keybind.new(parent: Instance, config, window)
     end)
 
     self:Connect(self._frame.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        self._box.BackgroundColor3 = Colors.Canvas or Colors.Secondary
+        if self._listening then
+            self._label.TextColor3 = Colors.Accent
+            boxStroke.Color = Colors.AccentBorder or Colors.Accent
+        else
+            self._label.TextColor3 = Colors.TextDark
+            boxStroke.Color = Colors.Border
         end
     end)
 
@@ -6247,6 +6453,14 @@ function Keybind.new(parent: Instance, config, window)
     end)
 
     refresh()
+
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._titleLabel, descLabel } else { self._titleLabel },
+    })
+
     return self
 end
 
@@ -6629,8 +6843,9 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     local value = normalizeValue(config.Default, SliderDefaults.Value, min, max, increment)
     local description = Create.GetDescription(config)
     local hasDescription = description ~= nil
-    local height = hasDescription and (Sizes.Slider.HeightWithDescription or 56)
-        or Sizes.Slider.Height
+    local height = if hasDescription
+        then (Sizes.Slider.HeightWithDescription or 60)
+        else (Sizes.Slider.Height or 46)
 
     local self = BaseComponent.new(Slider, {
         Parent = parent,
@@ -6647,35 +6862,35 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     self._callback = config.Callback or function() end
     self._dragging = false
 
-    -- Label
+    local trackPadding = Sizes.Slider.TrackHorizontalPadding or 12
+    local headerTop = if hasDescription
+        then (Sizes.Slider.HeaderTopWithDescription or 6)
+        else (Sizes.Slider.HeaderTop or 7)
+    local valueWidth = Sizes.Slider.ValueWidth or 44
+    local valueRightOffset = Sizes.Slider.ValueRightOffset or 56
+
+    -- Top row: Title left + Value readout right (never overlaps slider track below)
     local label = Create.ComponentLabel(
         self._frame,
         name,
         hasDescription,
-        Sizes.Slider.DescriptionRightPadding or 80,
+        Sizes.Slider.DescriptionRightPadding or 72,
         Sizes.Slider.LabelCenterOffset or 18
     )
+    label.Position = UDim2.new(0, trackPadding, 0, headerTop)
+    label.Size = UDim2.new(1, -(trackPadding + valueRightOffset + 4), 0, 18)
+    label.TextTruncate = Enum.TextTruncate.AtEnd
+    self._label = label
 
-    -- Description
-    Create.Description(
+    -- Description (optional middle line)
+    local descLabel = Create.Description(
         self._frame,
         description,
-        UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Slider.DescriptionTop or 22),
-        UDim2.new(
-            1,
-            -(Sizes.Slider.DescriptionRightPadding or 80),
-            0,
-            Sizes.Component.DescriptionHeight or 14
-        )
+        UDim2.new(0, trackPadding, 0, Sizes.Slider.DescriptionTop or 24),
+        UDim2.new(1, -(trackPadding * 2), 0, Sizes.Component.DescriptionHeight or 14)
     )
 
-    if not hasDescription then
-        label.Position = UDim2.new(0, 12, 0.5, -10)
-        label.Size = UDim2.new(0, Sizes.Slider.LabelWidth or 86, 0, 20)
-        label.TextTruncate = Enum.TextTruncate.AtEnd
-    end
-
-    -- Value display
+    -- Value display aligned on the right of the header row
     self._valueLabel = Create.Instance("TextLabel", {
         Name = "Value",
         FontFace = Fonts.Medium,
@@ -6683,36 +6898,23 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Text = tostring(self._value),
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
-        Position = if hasDescription
-            then UDim2.new(
-                1,
-                -(Sizes.Slider.ValueRightOffset or 44),
-                0,
-                Sizes.Slider.HeaderTopWithDescription or 4
-            )
-            else UDim2.new(1, -(Sizes.Slider.ValueRightOffset or 46), 0.5, -10),
+        Position = UDim2.new(1, -valueRightOffset, 0, headerTop),
         TextSize = Fonts.Size.Small,
-        Size = UDim2.new(0, Sizes.Slider.ValueWidth or 34, 0, Sizes.Component.LabelHeight or 20),
+        Size = UDim2.new(0, valueWidth, 0, 18),
         Parent = self._frame,
     })
 
-    -- Track background
+    -- Bottom row: full-width slider track below title (and description when present)
     local trackHeight = Sizes.Slider.TrackHeight or 5
+    local trackTop = if hasDescription
+        then (Sizes.Slider.TrackTopWithDescription or 45)
+        else (Sizes.Slider.TrackTop or 31)
     self._track = Create.Instance("Frame", {
         Name = "Track",
         BackgroundColor3 = Colors.SurfaceElevated or Colors.Background,
-        Position = if hasDescription
-            then UDim2.new(
-                0,
-                Sizes.Slider.TrackHorizontalPadding or 10,
-                0,
-                Sizes.Slider.TrackTopWithDescription or 39
-            )
-            else UDim2.new(0, 104, 0.5, -math.floor(trackHeight / 2)),
+        Position = UDim2.new(0, trackPadding, 0, trackTop),
         BorderSizePixel = 0,
-        Size = if hasDescription
-            then UDim2.new(1, -((Sizes.Slider.TrackHorizontalPadding or 10) * 2), 0, trackHeight)
-            else UDim2.new(1, -154, 0, trackHeight),
+        Size = UDim2.new(1, -(trackPadding * 2), 0, trackHeight),
         Parent = self._frame,
     })
 
@@ -6723,7 +6925,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     local initialFill = (self._value - self._min) / range
     self._fill = Create.Instance("Frame", {
         Name = "Fill",
-        BackgroundColor3 = Colors.Success or Colors.Accent,
+        BackgroundColor3 = Colors.Accent,
         BorderSizePixel = 0,
         Size = UDim2.new(initialFill, 0, 1, 0),
         Parent = self._track,
@@ -6744,7 +6946,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Parent = self._fill,
     })
     Create.Corner(self._thumb, Sizes.Corner.Full)
-    Create.Stroke(self._thumb, Colors.Background, 0.3, 1.5)
+    self._thumbStroke = Create.Stroke(self._thumb, Colors.Background, 0.3, 1.5)
 
     local thumbScale = Create.Instance("UIScale", {
         Scale = 1,
@@ -6753,8 +6955,10 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -6764,11 +6968,31 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     end)
 
     self:Connect(self._frame.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._label then
+            self._label.TextColor3 = Colors.Text
+        end
+        self._valueLabel.TextColor3 = Colors.Text
+        self._track.BackgroundColor3 = Colors.SurfaceElevated or Colors.Background
+        self._fill.BackgroundColor3 = Colors.Accent
+        self._thumb.BackgroundColor3 = Colors.Text
+        if self._thumbStroke then
+            self._thumbStroke.Color = Colors.Background
         end
     end)
 
@@ -6830,6 +7054,13 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         end
     end)
 
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._label, descLabel } else { self._label },
+    })
+
     return self
 end
 
@@ -6889,6 +7120,7 @@ end
 
 __modules["Components.Tab"] = function()
 local Create = __require("Utils.Create")
+local Services = __require("Utils.Services")
 local Tween = __require("Utils.Tween")
 local Colors = __require("Constants.Colors")
 local Sizes = __require("Constants.Sizes")
@@ -6944,6 +7176,13 @@ function Tab.new(window, section, name: string, icon: (string | number)?)
     self._subTabs = {}
     self._currentSubTab = nil
     self._subTabBar = nil
+    self._subTabPillsContainer = nil
+    self._subTabIndicator = nil
+    self._subTabIndicatorStroke = nil
+    self._subTabIndicatorScale = nil
+    self._subTabDragging = false
+    self._subTabAnimToken = 0
+    self._subTabAnimatingUntil = 0
 
     self._button = self._frame
     self._stroke.LineJoinMode = Enum.LineJoinMode.Round
@@ -7048,6 +7287,34 @@ function Tab.new(window, section, name: string, icon: (string | number)?)
         window:SelectTab(self)
     end
 
+    self:OnThemeChanged(function()
+        local isSelected = window._currentTab == self
+        self._button.BackgroundColor3 = Colors.Secondary
+        self._text.TextColor3 = if isSelected then Colors.Text else Colors.TextDark
+        self._icon.ImageColor3 = if isSelected then Colors.Accent else Colors.TextDark
+        if self._gridCells then
+            for _, cell in ipairs(self._gridCells) do
+                cell.BackgroundColor3 = if isSelected then Colors.Accent else Colors.TextDark
+            end
+        end
+        if self._subTabBar then
+            self._subTabBar.BackgroundColor3 = Colors.Secondary
+        end
+        if self._subTabBarStroke then
+            self._subTabBarStroke.Color = Colors.Border
+        end
+        if self._subTabIndicator then
+            self._subTabIndicator.BackgroundColor3 = Colors.AccentSurface or Colors.Secondary
+        end
+        if self._subTabIndicatorStroke then
+            self._subTabIndicatorStroke.Color = Colors.AccentBorder or Colors.Accent
+        end
+        for _, sub in ipairs(self._subTabs) do
+            local subActive = self._currentSubTab == sub
+            sub._pill.TextColor3 = if subActive then Colors.Text else Colors.TextDark
+        end
+    end)
+
     return self
 end
 
@@ -7067,6 +7334,11 @@ function Tab:Select()
         end
     end
     self._stroke.Transparency = 1
+    if self._subTabIndicator and self._currentSubTab then
+        task.defer(function()
+            self:_SyncSubTabIndicator(false)
+        end)
+    end
 end
 
 function Tab:Deselect()
@@ -7086,6 +7358,277 @@ function Tab:Deselect()
     end
 end
 
+function Tab:_SyncSubTabIndicator(animated: boolean?, targetSubTab: any?)
+    local activeSub = targetSubTab or self._currentSubTab
+    local bar = self._subTabBar
+    local indicator = self._subTabIndicator
+    if not activeSub or not bar or not bar.Parent or not indicator or not indicator.Parent then
+        return
+    end
+
+    local pill = activeSub._pill
+    if not pill or not pill.Parent or pill.AbsoluteSize.X <= 0 or bar.AbsoluteSize.X <= 0 then
+        return
+    end
+
+    local scaleObj = if self._window and self._window._containerScale
+        then self._window._containerScale
+        else nil
+    local uiScale = if scaleObj and scaleObj.Scale > 0.01 then scaleObj.Scale else 1
+
+    local targetX = math.round((pill.AbsolutePosition.X - bar.AbsolutePosition.X) / uiScale)
+    local targetY = math.round((pill.AbsolutePosition.Y - bar.AbsolutePosition.Y) / uiScale)
+    local targetW = math.round(pill.AbsoluteSize.X / uiScale)
+    local targetH = math.round(pill.AbsoluteSize.Y / uiScale)
+
+    indicator.Visible = true
+
+    if animated then
+        self._subTabAnimToken += 1
+        local token = self._subTabAnimToken
+        self._subTabAnimatingUntil = os.clock() + 0.48
+
+        local glideInfo = TweenInfo.new(0.46, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        local ok, tween = pcall(function()
+            return Services.TweenService:Create(indicator, glideInfo, {
+                Position = UDim2.fromOffset(targetX, targetY),
+                Size = UDim2.fromOffset(targetW, targetH),
+            })
+        end)
+        if ok and tween then
+            if self._subTabIndicatorTween then
+                self._subTabIndicatorTween:Cancel()
+            end
+            self._subTabIndicatorTween = tween
+            tween:Play()
+        else
+            indicator.Position = UDim2.fromOffset(targetX, targetY)
+            indicator.Size = UDim2.fromOffset(targetW, targetH)
+        end
+
+        if self._subTabIndicatorScale then
+            self._subTabIndicatorScale.Scale = 0.96
+            Tween.Create(
+                self._subTabIndicatorScale,
+                { Scale = 1 },
+                0.38,
+                Enum.EasingStyle.Back,
+                Enum.EasingDirection.Out
+            )
+        end
+
+        task.delay(0.49, function()
+            if self._subTabAnimToken == token then
+                self._subTabAnimatingUntil = 0
+            end
+        end)
+    else
+        if self._subTabIndicatorTween then
+            self._subTabIndicatorTween:Cancel()
+            self._subTabIndicatorTween = nil
+        end
+        indicator.Position = UDim2.fromOffset(targetX, targetY)
+        indicator.Size = UDim2.fromOffset(targetW, targetH)
+        if self._subTabIndicatorScale then
+            self._subTabIndicatorScale.Scale = 1
+        end
+    end
+end
+
+function Tab:_FindNearestSubTabForX(centerX: number): (any?, number, number)
+    local bar = self._subTabBar
+    if not bar or #self._subTabs == 0 then
+        return nil, 0, 0
+    end
+
+    local nearest = self._subTabs[1]
+    local bestDist = math.huge
+    local rects = {}
+
+    local scaleObj = if self._window and self._window._containerScale
+        then self._window._containerScale
+        else nil
+    local uiScale = if scaleObj and scaleObj.Scale > 0.01 then scaleObj.Scale else 1
+
+    for i, sub in ipairs(self._subTabs) do
+        local p = sub._pill
+        local rx = (p.AbsolutePosition.X - bar.AbsolutePosition.X) / uiScale
+        local rw = p.AbsoluteSize.X / uiScale
+        local rc = rx + rw * 0.5
+        rects[i] = { Sub = sub, X = rx, W = rw, Center = rc }
+        local dist = math.abs(centerX - rc)
+        if dist < bestDist then
+            bestDist = dist
+            nearest = sub
+        end
+    end
+
+    -- Interpolate pill width smoothly between adjacent tabs while dragging
+    local interpW = nearest._pill.AbsoluteSize.X / uiScale
+    if #rects >= 2 then
+        if centerX <= rects[1].Center then
+            interpW = rects[1].W
+        elseif centerX >= rects[#rects].Center then
+            interpW = rects[#rects].W
+        else
+            for i = 1, #rects - 1 do
+                local a = rects[i]
+                local b = rects[i + 1]
+                if centerX >= a.Center and centerX <= b.Center then
+                    local span = math.max(b.Center - a.Center, 1)
+                    local alpha = math.clamp((centerX - a.Center) / span, 0, 1)
+                    interpW = math.round(a.W + (b.W - a.W) * alpha)
+                    break
+                end
+            end
+        end
+    end
+
+    local minX = rects[1].X
+    local maxRight = rects[#rects].X + rects[#rects].W
+    return nearest, interpW, math.max(minX, maxRight - interpW), minX
+end
+
+function Tab:_AttachPillScrubbing(pill: TextButton, subTab: any)
+    self:Connect(pill.InputBegan, function(input: InputObject)
+        if
+            input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch
+        then
+            return
+        end
+
+        local bar = self._subTabBar
+        local indicator = self._subTabIndicator
+        if not bar or not indicator or #self._subTabs == 0 then
+            return
+        end
+
+        local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+        local dragInputRef = input
+        local startPointerX = if isMouse
+            then Services.UserInputService:GetMouseLocation().X
+            else input.Position.X
+        local movedPastThreshold = false
+        local activePreviewSub = subTab
+
+        local renderConn: RBXScriptConnection? = nil
+        local touchConn: RBXScriptConnection? = nil
+        local endConn: RBXScriptConnection? = nil
+
+        local function updateScrub(pointerX: number)
+            if not bar.Parent or not indicator.Parent then
+                return
+            end
+
+            local deltaX = pointerX - startPointerX
+            if not movedPastThreshold then
+                if math.abs(deltaX) <= 5 then
+                    return
+                end
+                movedPastThreshold = true
+                self._subTabDragging = true
+                if self._subTabIndicatorTween then
+                    self._subTabIndicatorTween:Cancel()
+                    self._subTabIndicatorTween = nil
+                end
+                if self._subTabIndicatorScale then
+                    Tween.Create(self._subTabIndicatorScale, { Scale = 0.95 }, "Fast")
+                end
+                -- Anchor drag from currently selected pill if scrubbing out of it
+                self:_SyncSubTabIndicator(false, self._currentSubTab or subTab)
+            end
+
+            local scaleObj = if self._window and self._window._containerScale
+                then self._window._containerScale
+                else nil
+            local uiScale = if scaleObj and scaleObj.Scale > 0.01 then scaleObj.Scale else 1
+
+            local localPointerX = (pointerX - bar.AbsolutePosition.X) / uiScale
+            local nearest, interpW, maxX, minX = self:_FindNearestSubTabForX(localPointerX)
+            if not nearest then
+                return
+            end
+
+            local clampedX = math.clamp(math.round(localPointerX - interpW * 0.5), minX, maxX)
+            local yOffset = math.round((pill.AbsolutePosition.Y - bar.AbsolutePosition.Y) / uiScale)
+            indicator.Visible = true
+            indicator.Position = UDim2.fromOffset(clampedX, yOffset)
+            indicator.Size = UDim2.fromOffset(interpW, math.round(pill.AbsoluteSize.Y / uiScale))
+
+            if nearest ~= activePreviewSub then
+                activePreviewSub = nearest
+            end
+
+            for _, s in ipairs(self._subTabs) do
+                s._pill.TextColor3 = if s == nearest then Colors.Text else Colors.TextDark
+            end
+        end
+
+        local function finishScrub()
+            if renderConn then
+                renderConn:Disconnect()
+                renderConn = nil
+            end
+            if touchConn then
+                touchConn:Disconnect()
+                touchConn = nil
+            end
+            if endConn then
+                endConn:Disconnect()
+                endConn = nil
+            end
+
+            local wasDragging = self._subTabDragging
+            self._subTabDragging = false
+
+            if wasDragging then
+                if activePreviewSub and activePreviewSub ~= self._currentSubTab then
+                    activePreviewSub:Select()
+                else
+                    self:_SyncSubTabIndicator(true, self._currentSubTab)
+                    for _, s in ipairs(self._subTabs) do
+                        s._pill.TextColor3 = if s == self._currentSubTab
+                            then Colors.Text
+                            else Colors.TextDark
+                    end
+                end
+            else
+                subTab:Select()
+            end
+        end
+
+        if isMouse then
+            renderConn = Services.RunService.RenderStepped:Connect(function()
+                if
+                    not Services.UserInputService:IsMouseButtonPressed(
+                        Enum.UserInputType.MouseButton1
+                    )
+                then
+                    finishScrub()
+                    return
+                end
+                updateScrub(Services.UserInputService:GetMouseLocation().X)
+            end)
+        else
+            touchConn = Services.UserInputService.InputChanged:Connect(function(changed)
+                if
+                    changed == dragInputRef
+                    and changed.UserInputType == Enum.UserInputType.Touch
+                then
+                    updateScrub(changed.Position.X)
+                end
+            end)
+        end
+
+        endConn = Services.UserInputService.InputEnded:Connect(function(endedInput)
+            if endedInput == dragInputRef then
+                finishScrub()
+            end
+        end)
+    end)
+end
+
 function Tab:_EnsureSubTabBar()
     if self._subTabBar then
         return self._subTabBar
@@ -7102,26 +7645,75 @@ function Tab:_EnsureSubTabBar()
         Parent = self._content,
     })
     Create.Corner(bar, Sizes.Corner.Full or 100)
-    Create.Stroke(bar, Colors.Border, 0.2, 1)
+    self._subTabBarStroke = Create.Stroke(bar, Colors.Border, 0.2, 1)
     Create.Shadow(bar, {
         Transparency = 0.48,
         BlurRadius = 10,
         Offset = UDim2.fromOffset(0, 3),
         ShowBehindParent = false,
     })
-    Create.Padding(bar, 3, 3, 4, 4)
 
-    local barLayout =
-        Create.ListLayout(bar, 4, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
+    local indicatorOverlay = Create.Instance("Frame", {
+        Name = "IndicatorOverlay",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 1,
+        Parent = bar,
+    })
+
+    local indicator = Create.Instance("Frame", {
+        Name = "SubTabIndicator",
+        BackgroundColor3 = Colors.AccentSurface or Colors.Secondary,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(4, 3),
+        Size = UDim2.fromOffset(0, 24),
+        Visible = false,
+        ZIndex = 1,
+        Parent = indicatorOverlay,
+    })
+    Create.Corner(indicator, Sizes.Corner.Full or 100)
+    self._subTabIndicatorStroke =
+        Create.Stroke(indicator, Colors.AccentBorder or Colors.Accent, 0.15, 1)
+    self._subTabIndicatorScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = indicator,
+    })
+
+    local pillsContainer = Create.Instance("Frame", {
+        Name = "SubTabPills",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0, 0, 0, 30),
+        AutomaticSize = Enum.AutomaticSize.X,
+        ZIndex = 2,
+        Parent = bar,
+    })
+    Create.Padding(pillsContainer, 3, 3, 4, 4)
+
+    local barLayout = Create.ListLayout(
+        pillsContainer,
+        4,
+        Enum.SortOrder.LayoutOrder,
+        Enum.FillDirection.Horizontal
+    )
     barLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
+    self:Connect(bar:GetPropertyChangedSignal("AbsoluteSize"), function()
+        if not self._subTabDragging and os.clock() >= self._subTabAnimatingUntil then
+            self:_SyncSubTabIndicator(false)
+        end
+    end)
+
     self._subTabBar = bar
+    self._subTabPillsContainer = pillsContainer
+    self._subTabIndicator = indicator
     return bar
 end
 
 function Tab:CreateSubTab(name: string)
     local subTabName = tostring(name or "General")
-    local bar = self:_EnsureSubTabBar()
+    self:_EnsureSubTabBar()
+    local pillsContainer = self._subTabPillsContainer
     local orderIndex = #self._subTabs + 1
 
     local pill = Create.Instance("TextButton", {
@@ -7131,18 +7723,16 @@ function Tab:CreateSubTab(name: string)
         TextColor3 = Colors.TextDark,
         TextSize = 12,
         AutoButtonColor = false,
-        BackgroundColor3 = Colors.AccentSurface or Colors.Secondary,
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.new(0, 0, 0, 24),
         LayoutOrder = orderIndex,
-        ZIndex = 2,
-        Parent = bar,
+        ZIndex = 3,
+        Parent = pillsContainer,
     })
     Create.Corner(pill, Sizes.Corner.Full or 100)
     Create.Padding(pill, 0, 0, 10, 10)
-    local pillStroke = Create.Stroke(pill, Colors.AccentBorder or Colors.Accent, 1, 1)
 
     local subContent = Create.Instance("Frame", {
         Name = subTabName .. "_SubContent",
@@ -7153,17 +7743,31 @@ function Tab:CreateSubTab(name: string)
         Visible = false,
         Parent = self._content,
     })
-    Create.ListLayout(subContent, Sizes.Tab.ContentPadding or 10)
+
+    local subBody = Create.Instance("Frame", {
+        Name = subTabName .. "_Body",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Parent = subContent,
+    })
+    local bodyScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = subBody,
+    })
+    Create.ListLayout(subBody, Sizes.Tab.ContentPadding or 10)
 
     local ownerTab = self
     local subTab = {
         _name = subTabName,
+        _index = orderIndex,
         _tab = ownerTab,
         _window = ownerTab._window,
         _content = subContent,
+        _body = subBody,
         _elements = {},
         _pill = pill,
-        _stroke = pillStroke,
     }
 
     local function addSubEl(el)
@@ -7172,16 +7776,48 @@ function Tab:CreateSubTab(name: string)
     end
 
     subTab.Select = function(_self)
-        if ownerTab._currentSubTab and ownerTab._currentSubTab ~= subTab then
-            ownerTab._currentSubTab:Deselect()
+        local previousSub = ownerTab._currentSubTab
+        local isInitialSelection = previousSub == nil
+        local direction = if previousSub and previousSub._index
+            then (if orderIndex >= previousSub._index then 1 else -1)
+            else 1
+
+        if previousSub and previousSub ~= subTab then
+            previousSub:Deselect()
         end
+
         ownerTab._currentSubTab = subTab
         subContent.Visible = true
+
         if ownerTab._window and ownerTab._window._contentContainer then
             ownerTab._window._contentContainer.CanvasPosition = Vector2.zero
         end
-        Tween.Create(pill, { BackgroundTransparency = 0.08, TextColor3 = Colors.Text }, "Fast")
-        Tween.Create(pillStroke, { Transparency = 0.15 }, "Fast")
+
+        Tween.Create(pill, { TextColor3 = Colors.Text }, "Slow")
+        ownerTab:_SyncSubTabIndicator(not isInitialSelection, subTab)
+
+        if not isInitialSelection and previousSub ~= subTab then
+            subBody.Position = UDim2.fromOffset(direction * 28, 0)
+            bodyScale.Scale = 0.98
+            Tween.Create(
+                subBody,
+                { Position = UDim2.fromOffset(0, 0) },
+                0.44,
+                Enum.EasingStyle.Quart,
+                Enum.EasingDirection.Out
+            )
+            Tween.Create(
+                bodyScale,
+                { Scale = 1 },
+                0.44,
+                Enum.EasingStyle.Quart,
+                Enum.EasingDirection.Out
+            )
+        else
+            subBody.Position = UDim2.fromOffset(0, 0)
+            bodyScale.Scale = 1
+        end
+
         if
             ownerTab._window
             and ownerTab._window._searchBox
@@ -7193,8 +7829,7 @@ function Tab:CreateSubTab(name: string)
 
     subTab.Deselect = function(_self)
         subContent.Visible = false
-        Tween.Create(pill, { BackgroundTransparency = 1, TextColor3 = Colors.TextDark }, "Fast")
-        Tween.Create(pillStroke, { Transparency = 1 }, "Fast")
+        Tween.Create(pill, { TextColor3 = Colors.TextDark }, "Slow")
         closePopupsInElements(subTab._elements)
     end
 
@@ -7204,71 +7839,71 @@ function Tab:CreateSubTab(name: string)
     end
 
     subTab.CreateRow = function(_self, config)
-        return addSubEl(Bento.Row(subContent, ownerTab._window, config))
+        return addSubEl(Bento.Row(subBody, ownerTab._window, config))
     end
 
     subTab.CreateColumns = function(_self, config)
-        return Bento.Columns(subContent, ownerTab._window, config)
+        return Bento.Columns(subBody, ownerTab._window, config)
     end
 
     subTab.StatusCard = function(_self, config)
-        return addSubEl(Bento.StatusCard(subContent, ownerTab._window, config))
+        return addSubEl(Bento.StatusCard(subBody, ownerTab._window, config))
     end
 
     subTab.Paragraph = function(_self, config)
         local Paragraph = __require("Components.Paragraph")
-        return addSubEl(Paragraph.new(subContent, config))
+        return addSubEl(Paragraph.new(subBody, config))
     end
 
     subTab.Button = function(_self, config)
-        return addSubEl(Button.new(subContent, config, ownerTab._window))
+        return addSubEl(Button.new(subBody, config, ownerTab._window))
     end
 
     subTab.Toggle = function(_self, config)
-        return addSubEl(Toggle.new(subContent, config, ownerTab._window))
+        return addSubEl(Toggle.new(subBody, config, ownerTab._window))
     end
 
     subTab.Slider = function(_self, config)
-        return addSubEl(Slider.new(subContent, config, ownerTab._window))
+        return addSubEl(Slider.new(subBody, config, ownerTab._window))
     end
 
     subTab.Dropdown = function(_self, config)
-        return addSubEl(Dropdown.new(subContent, config, ownerTab._window))
+        return addSubEl(Dropdown.new(subBody, config, ownerTab._window))
     end
 
     subTab.Keybind = function(_self, config)
         local Keybind = __require("Components.Keybind")
-        return addSubEl(Keybind.new(subContent, config, ownerTab._window))
+        return addSubEl(Keybind.new(subBody, config, ownerTab._window))
     end
 
     subTab.ColorPicker = function(_self, config)
         local ColorPicker = __require("Components.ColorPicker")
-        return addSubEl(ColorPicker.new(subContent, config, ownerTab._window))
+        return addSubEl(ColorPicker.new(subBody, config, ownerTab._window))
     end
 
     subTab.TextBox = function(_self, config)
-        return addSubEl(TextBox.new(subContent, config, ownerTab._window))
+        return addSubEl(TextBox.new(subBody, config, ownerTab._window))
     end
 
     subTab.Image = function(_self, config)
-        return addSubEl(Image.new(subContent, config))
+        return addSubEl(Image.new(subBody, config))
     end
 
     subTab.SectionHeader = function(_self, config)
-        return addSubEl(Bento.SectionHeader(subContent, config))
+        return addSubEl(Bento.SectionHeader(subBody, config))
     end
 
     subTab.StatusCard = function(_self, config)
-        return addSubEl(Bento.StatusCard(subContent, ownerTab._window, config))
+        return addSubEl(Bento.StatusCard(subBody, ownerTab._window, config))
     end
 
     subTab.TrackerCard = function(_self, config)
         local TrackerCard = __require("Components.TrackerCard")
-        return addSubEl(TrackerCard.new(subContent, config, ownerTab._window))
+        return addSubEl(TrackerCard.new(subBody, config, ownerTab._window))
     end
 
     subTab.ItemRow = function(_self, config)
-        return addSubEl(Bento.ItemRow(subContent, ownerTab._window, config))
+        return addSubEl(Bento.ItemRow(subBody, ownerTab._window, config))
     end
 
     subTab.CreateConfigSection = function(_self)
@@ -7287,19 +7922,27 @@ function Tab:CreateSubTab(name: string)
         pill:Destroy()
     end
 
-    self:Connect(pill.MouseButton1Click, function()
-        subTab:Select()
-    end)
+    self:_AttachPillScrubbing(pill, subTab)
 
     self:Connect(pill.MouseEnter, function()
-        if ownerTab._currentSubTab ~= subTab then
+        if ownerTab._currentSubTab ~= subTab and not ownerTab._subTabDragging then
             Tween.Create(pill, { TextColor3 = Colors.Text }, "Fast")
         end
     end)
 
     self:Connect(pill.MouseLeave, function()
-        if ownerTab._currentSubTab ~= subTab then
+        if ownerTab._currentSubTab ~= subTab and not ownerTab._subTabDragging then
             Tween.Create(pill, { TextColor3 = Colors.TextDark }, "Fast")
+        end
+    end)
+
+    self:Connect(pill:GetPropertyChangedSignal("AbsoluteSize"), function()
+        if
+            ownerTab._currentSubTab == subTab
+            and not ownerTab._subTabDragging
+            and os.clock() >= ownerTab._subTabAnimatingUntil
+        then
+            ownerTab:_SyncSubTabIndicator(false, subTab)
         end
     end)
 
@@ -7493,7 +8136,7 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         self._label.Visible = false
     end
 
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
@@ -7568,8 +8211,10 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
+        self._hovered = true
         if not self._blocked and not self._input:IsFocused() then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -7579,11 +8224,32 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
     end)
 
     self:Connect(self._frame.MouseLeave, function()
+        self._hovered = false
         if not self._blocked and not self._input:IsFocused() then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._container and not inline then
+            self._container.BackgroundColor3 = Colors.SurfaceElevated or Colors.Secondary
+        end
+        if self._stroke then
+            self._stroke.Color = if self._input:IsFocused()
+                then Colors.Accent
+                elseif self._hovered then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        self._input.TextColor3 = Colors.Text
+        self._input.PlaceholderColor3 = Colors.TextDark
+        if self._icon then
+            self._icon.ImageColor3 = if self._input:IsFocused()
+                then Colors.Text
+                else Colors.TextDark
         end
     end)
 
@@ -7649,6 +8315,18 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         if type(value) == "string" then
             self:SetText(value)
         end
+    end)
+
+    self:BindTooltip(function()
+        return {
+            Title = if inline then (if self._text ~= "" then self._text else placeholder) else name,
+            Text = if inline then nil else description,
+            Tooltip = config.Tooltip,
+            Labels = if inline
+                then { self._input }
+                elseif descLabel then { self._label, descLabel }
+                else { self._label },
+        }
     end)
 
     return self
@@ -7756,17 +8434,17 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         self._frame,
         name,
         hasDescription,
-        Sizes.Toggle.LabelRightPadding or 60
+        Sizes.Toggle.LabelRightPadding or 64
     )
 
     -- Description
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
         UDim2.new(
             1,
-            -(Sizes.Toggle.LabelRightPadding or 60),
+            -(Sizes.Toggle.LabelRightPadding or 64),
             0,
             Sizes.Component.DescriptionHeight or 14
         )
@@ -7822,8 +8500,10 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(button.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -7833,12 +8513,31 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
     end)
 
     self:Connect(button.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
         end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._label then
+            self._label.TextColor3 = Colors.Text
+        end
+        self._switchBg.BackgroundColor3 = if self._enabled
+            then Colors.Toggle.Enabled
+            else Colors.Toggle.Disabled
+        self._circle.BackgroundColor3 = if self._enabled
+            then Colors.Toggle.Circle
+            else disabledCircleColor
     end)
 
     self:Connect(button.MouseButton1Click, function()
@@ -7865,6 +8564,14 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
             self:SetValue(value, true)
         end
     end)
+
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._label, descLabel } else { self._label },
+        Trigger = button,
+    })
 
     return self
 end
@@ -9761,6 +10468,56 @@ function Colors:SetTheme(overrides: { [string]: any })
         end
     end
 
+    if typeof(overrides.Accent) == "Color3" then
+        local accent: Color3 = overrides.Accent
+        local isFactoryWhite = math.abs(accent.R - 1) < 0.01
+            and math.abs(accent.G - 1) < 0.01
+            and math.abs(accent.B - 1) < 0.01
+
+        local toggleOverride = if type(overrides.Toggle) == "table" then overrides.Toggle else nil
+        if not (toggleOverride and toggleOverride.Enabled ~= nil) then
+            self.Toggle.Enabled = accent
+        end
+        if not (toggleOverride and toggleOverride.Circle ~= nil) then
+            local luminance = 0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B
+            self.Toggle.Circle = if luminance > 0.68
+                then Color3.fromRGB(20, 20, 20)
+                else Color3.fromRGB(255, 255, 255)
+        end
+
+        if overrides.Success == nil then
+            self.Success = accent
+        end
+        if overrides.Link == nil then
+            self.Link = if isFactoryWhite
+                    and self._defaults
+                    and self._defaults.Link
+                then self._defaults.Link
+                else accent
+        end
+        if overrides.AccentBorder == nil then
+            self.AccentBorder = if isFactoryWhite
+                    and self._defaults
+                    and self._defaults.AccentBorder
+                then self._defaults.AccentBorder
+                else self.Border:Lerp(accent, 0.72)
+        end
+        if overrides.AccentSurface == nil then
+            self.AccentSurface = if isFactoryWhite
+                    and self._defaults
+                    and self._defaults.AccentSurface
+                then self._defaults.AccentSurface
+                else self.Secondary:Lerp(accent, 0.22)
+        end
+
+        local notifOverride = if type(overrides.Notification) == "table"
+            then overrides.Notification
+            else nil
+        if not (notifOverride and notifOverride.Timer ~= nil) then
+            self.Notification.Timer = accent
+        end
+    end
+
     emitThemeChanged()
 end
 
@@ -10104,6 +10861,10 @@ local Layers = {
     DynamicIsland = {
         Container = 3000,
     },
+
+    Tooltip = {
+        Container = 5000,
+    },
 }
 
 return Layers
@@ -10195,7 +10956,7 @@ local Sizes = {
         Padding = 3,
         RightOffset = 46,
         VerticalOffset = 10,
-        LabelRightPadding = 52,
+        LabelRightPadding = 64,
     },
 
     -- Button dimensions
@@ -10203,26 +10964,26 @@ local Sizes = {
         Height = 40,
         IconSize = 16,
         IconRightOffset = 28,
-        LabelRightPadding = 44,
+        LabelRightPadding = 50,
     },
 
     -- Slider dimensions
     Slider = {
-        Height = 40,
-        HeightWithDescription = 54,
+        Height = 46,
+        HeightWithDescription = 60,
         LabelCenterOffset = 18,
         TrackHeight = 5,
         ThumbSize = 12,
         LabelWidth = 104,
-        ValueWidth = 36,
-        ValueRightOffset = 44,
-        DescriptionRightPadding = 80,
+        ValueWidth = 44,
+        ValueRightOffset = 56,
+        DescriptionRightPadding = 72,
         TrackHorizontalPadding = 12,
-        TrackTop = 29,
-        TrackTopWithDescription = 39,
-        HeaderTop = 5,
-        HeaderTopWithDescription = 4,
-        DescriptionTop = 22,
+        TrackTop = 31,
+        TrackTopWithDescription = 45,
+        HeaderTop = 7,
+        HeaderTopWithDescription = 6,
+        DescriptionTop = 24,
     },
 
     -- Dropdown dimensions
@@ -10237,8 +10998,9 @@ local Sizes = {
         PopupOverlap = 1,
         ScrollbarThickness = 3,
         LabelWidth = 200,
-        DescriptionRightPadding = 155,
-        SelectedLabelRightPadding = 30,
+        LabelRightPadding = 162,
+        DescriptionRightPadding = 162,
+        SelectedLabelRightPadding = 32,
         SelectedLabelPadding = 10,
         ArrowRightOffset = 20,
         ArrowSize = 12,
@@ -10300,25 +11062,25 @@ local Sizes = {
 
     -- Notification dimensions
     Notification = {
-        Width = 320,
+        Width = 336,
         MinWidth = 260,
-        Height = 85,
+        Height = 76,
         SafeMargin = 16,
-        RightOffset = 344,
+        RightOffset = 352,
         TopOffset = 24,
         BottomOffset = 24,
         VerticalPadding = 48,
-        Spacing = 16,
+        Spacing = 14,
         SlideOffset = 24,
-        StrokeThickness = 1.5,
-        TextLeft = 16,
+        StrokeThickness = 1,
+        TextLeft = 14,
         TextRightPadding = 64,
-        TitleTop = 16,
-        DescriptionTop = 48,
-        TextHeight = 24,
+        TitleTop = 14,
+        DescriptionTop = 36,
+        TextHeight = 20,
         IconRightOffset = 40,
-        IconTop = 24,
-        IconSize = 24,
+        IconTop = 20,
+        IconSize = 18,
     },
 
     -- Text input dimensions
@@ -10736,6 +11498,7 @@ __modules["Core.BaseComponent"] = function()
 ]]
 
 local Create = __require("Utils.Create")
+local Tooltip = __require("Utils.Tooltip")
 local Colors = __require("Constants.Colors")
 local Sizes = __require("Constants.Sizes")
 local Defaults = __require("Constants.Defaults")
@@ -10857,6 +11620,46 @@ function BaseComponent:DisconnectAll()
     table.clear(self._connections)
 end
 
+function BaseComponent:OnThemeChanged(callback: (theme: { [string]: any }) -> ())
+    if type(Colors.OnThemeChanged) ~= "function" then
+        return nil
+    end
+
+    local connection = Colors:OnThemeChanged(function(theme)
+        if not self._frame or not self._frame.Parent then
+            return
+        end
+        callback(theme)
+    end)
+
+    if connection then
+        table.insert(self._connections, connection)
+    end
+
+    return connection
+end
+
+function BaseComponent:BindTooltip(options: Tooltip.TooltipPayload | () -> Tooltip.TooltipPayload)
+    if not self._frame then
+        return nil
+    end
+
+    local getPayload = if type(options) == "function"
+        then options
+        else function()
+            return options
+        end
+
+    local payloadSample = getPayload()
+    local trigger = if payloadSample and payloadSample.Trigger then payloadSample.Trigger else nil
+    local binding = Tooltip.Attach(self._frame, getPayload, trigger, self._window)
+    if binding then
+        table.insert(self._connections, binding)
+    end
+
+    return binding
+end
+
 function BaseComponent:Destroy()
     self:DisconnectAll()
 
@@ -10881,9 +11684,11 @@ __modules["Core.Notification"] = function()
 --[[
     AcrylicUI - Notification System
 
-    Toast-style notifications with auto-dismiss.
-    Acrylic blur + window-matching background on each card.
-    Container anchored bottom-right. Cascade-style stacking with scale + fade.
+    Toast-style notifications aligned with the v2.0 monochrome surface design:
+      - Window-matched dark surface, 14px rounded corners, 1px hairline gradient stroke, UIShadow
+      - Rounded icon container badge with swinging bell / custom icon + inset vertical hairline
+      - Pill countdown chip ("4s") matching DynamicIsland & TrackerCard badges
+      - Cascade stacking with scale + exponential slide + fade
 ]]
 
 local Create = __require("Utils.Create")
@@ -10903,21 +11708,21 @@ local NotificationSizes = Sizes.Notification or {}
 
 -- ── Constants ────────────────────────────────────────────────
 
-local CARD_MIN_HEIGHT = 85
-local CARD_PADDING_X = 16
-local CARD_PADDING_Y = 16
-local ICON_COLUMN_WIDTH = 32
-local BELL_ICON_SIZE = 32
+local CARD_MIN_HEIGHT = 76
+local CARD_PADDING_X = 14
+local CARD_PADDING_Y = 14
+local ICON_BOX_SIZE = 36
+local BELL_ICON_SIZE = 18
 local SEPARATOR_WIDTH = 1
-local SEPARATOR_HEIGHT = 90
-local SEPARATOR_SPACING = 16
-local COUNTDOWN_WIDTH = 40
+local SEPARATOR_SPACING = 12
+local COUNTDOWN_MIN_WIDTH = 30
+local COUNTDOWN_HEIGHT = 20
 local COUNTDOWN_TOP = 12
-local COUNTDOWN_RIGHT = 16
-local TEXT_SPACING = 4
-local TEXT_COUNTDOWN_GUTTER = 48
-local TITLE_HEIGHT = 20
-local DESCRIPTION_MIN_HEIGHT = 16
+local COUNTDOWN_RIGHT = 14
+local TEXT_SPACING = 3
+local TEXT_COUNTDOWN_GUTTER = 46
+local TITLE_HEIGHT = 18
+local DESCRIPTION_MIN_HEIGHT = 15
 local BELL_SWING_DURATION = 0.8
 local BELL_SWING_ANGLE = 12
 
@@ -10932,7 +11737,9 @@ local ANIM_DURATION = 0.4
 
 local Containers: { [ScreenGui]: Frame } = {}
 local ActiveNotifications: { [Frame]: { Frame } } = {}
-local NotificationData: { [Frame]: { BellIcon: ImageLabel, Scale: UIScale, CountdownLabel: TextLabel } } =
+local NotificationData: {
+    [Frame]: { BellIcon: ImageLabel, Scale: UIScale, CountdownLabel: TextLabel },
+} =
     {}
 local ClosingNotifications: { [Frame]: boolean } = {}
 local NotificationBlur: { [Frame]: any } = {}
@@ -10944,6 +11751,7 @@ export type NotificationConfig = {
     Title: string?,
     Description: string?,
     Duration: number?,
+    Icon: (string | number)?,
 }
 
 -- ── Bell Animation ───────────────────────────────────────────
@@ -11065,15 +11873,15 @@ end
 
 local function GetViewportWidth(): number
     local camera = workspace.CurrentCamera
-    if camera then
+    if camera and camera.ViewportSize.X > 1 then
         return camera.ViewportSize.X
     end
 
-    return NotificationSizes.Width or 320
+    return NotificationSizes.Width or 336
 end
 
 local function ResolveNotificationWidth(): number
-    local maxWidth = NotificationSizes.Width or 320
+    local maxWidth = NotificationSizes.Width or 336
     local minWidth = NotificationSizes.MinWidth or 260
     local safeMargin = NotificationSizes.SafeMargin or 16
     local availableWidth = GetViewportWidth() - safeMargin * 2
@@ -11134,7 +11942,7 @@ local function ApplyFade(notif: Frame, age: number, instant: boolean?)
     end
 
     local isFaded = age >= (FAN_MAX - 1)
-    local targetBg = isFaded and 1 or 0.05
+    local targetBg = if isFaded then 1 else 0.02
 
     local function apply(inst, props)
         if not inst or not inst.Parent then
@@ -11153,20 +11961,20 @@ local function ApplyFade(notif: Frame, age: number, instant: boolean?)
 
     for _, desc in ipairs(notif:GetDescendants()) do
         if desc:IsA("TextLabel") then
-            apply(desc, { TextTransparency = isFaded and 1 or 0 })
+            apply(desc, { TextTransparency = if isFaded then 1 else 0 })
         elseif desc:IsA("ImageLabel") then
-            apply(desc, { ImageTransparency = isFaded and 1 or 0 })
-        elseif
-            desc:IsA("Frame")
-            and (desc.Name == "Separator" or desc.Name == "Timer" or desc.Name == "Fill")
-        then
-            apply(desc, { BackgroundTransparency = isFaded and 1 or 0 })
+            apply(desc, { ImageTransparency = if isFaded then 1 else 0 })
+        elseif desc:IsA("Frame") then
+            if desc.Name == "IconColumn" or desc.Name == "CountdownBadge" then
+                apply(desc, { BackgroundTransparency = if isFaded then 1 else 0.04 })
+            elseif desc.Name == "VerticalSeparator" then
+                apply(desc, { BackgroundTransparency = if isFaded then 1 else 0.35 })
+            elseif desc.Name == "SurfaceBacklight" then
+                desc.Visible = not isFaded
+            end
+        elseif desc:IsA("UIStroke") then
+            apply(desc, { Transparency = if isFaded then 1 else 0.15 })
         end
-    end
-
-    local stroke = notif:FindFirstChildOfClass("UIStroke")
-    if stroke then
-        apply(stroke, { Transparency = isFaded and 1 or 0 })
     end
 end
 
@@ -11175,7 +11983,23 @@ local function ApplyNotificationZIndex(notifFrame: Frame, baseZIndex: number)
 
     for _, descendant in ipairs(notifFrame:GetDescendants()) do
         if descendant:IsA("GuiObject") then
-            descendant.ZIndex = baseZIndex + 1
+            local offset = 1
+            if
+                descendant.Name == "BellIcon"
+                or descendant.Name == "CountdownLabel"
+                or descendant.Name == "ContentTitle"
+                or descendant.Name == "ContentText"
+            then
+                offset = 3
+            elseif
+                descendant.Name == "IconColumn"
+                or descendant.Name == "CountdownBadge"
+                or descendant.Name == "TextColumn"
+                or descendant.Name == "VerticalSeparator"
+            then
+                offset = 2
+            end
+            descendant.ZIndex = baseZIndex + offset
         end
     end
 end
@@ -11226,7 +12050,7 @@ function UpdateGrouping(container: Frame, instant: boolean?)
             }, "Normal", Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
         end
 
-        ApplyNotificationZIndex(notifFrame, 100 - age)
+        ApplyNotificationZIndex(notifFrame, 100 - age * 5)
 
         ApplyFade(notifFrame, age, instant)
     end
@@ -11307,18 +12131,51 @@ end
 -- ── Card Builders ────────────────────────────────────────────
 
 local function BuildCard(notification: Frame): (UIStroke, UIScale)
-    Create.Corner(notification, Sizes.Corner.Medium)
+    local cornerRadius = Sizes.Corner.Window or 14
+    Create.Corner(notification, cornerRadius)
 
     local stroke =
-        Create.Stroke(notification, Colors.Border, 0, NotificationSizes.StrokeThickness or 1, {
+        Create.Stroke(notification, Colors.Border, 0.15, NotificationSizes.StrokeThickness or 1, {
             BorderStrokePosition = Enum.BorderStrokePosition.Inner,
             LineJoinMode = Enum.LineJoinMode.Round,
         })
+    Create.Gradient(stroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+        Rotation = 90,
+    })
     Create.Shadow(notification, {
-        Transparency = 0.38,
-        BlurRadius = 14,
+        Transparency = 0.35,
+        BlurRadius = 16,
         Offset = UDim2.fromOffset(0, 6),
         ShowBehindParent = false,
+    })
+
+    local backdrop = Create.Instance("Frame", {
+        Name = "Backdrop",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ClipsDescendants = true,
+        Parent = notification,
+    })
+    Create.Corner(backdrop, cornerRadius)
+
+    local backlight = Create.Instance("Frame", {
+        Name = "SurfaceBacklight",
+        BackgroundColor3 = Colors.Accent or Color3.new(1, 1, 1),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        Parent = backdrop,
+    })
+    Create.Corner(backlight, cornerRadius)
+    Create.Gradient(backlight, {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.93),
+            NumberSequenceKeypoint.new(0.45, 0.98),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+        Rotation = -90,
     })
 
     local scale = Create.Instance("UIScale", {
@@ -11336,34 +12193,48 @@ local function BuildCard(notification: Frame): (UIStroke, UIScale)
     return stroke, scale
 end
 
-local function BuildHorizontalLayout(notification: Frame): (ImageLabel, TextLabel, UIListLayout)
+local function BuildHorizontalLayout(
+    notification: Frame,
+    iconValue: (string | number)?
+): (ImageLabel, TextLabel, UIListLayout)
     local iconColumn = Create.Instance("Frame", {
         Name = "IconColumn",
-        BackgroundTransparency = 1,
-        Position = UDim2.new(0, CARD_PADDING_X, 0, 0),
-        Size = UDim2.new(0, ICON_COLUMN_WIDTH, 1, 0),
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, CARD_PADDING_X, 0.5, 0),
+        Size = UDim2.fromOffset(ICON_BOX_SIZE, ICON_BOX_SIZE),
         Parent = notification,
+    })
+    Create.Corner(iconColumn, Sizes.Corner.Medium or 8)
+    Create.Stroke(iconColumn, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
     })
 
     local bellIcon = Create.Instance("ImageLabel", {
         Name = "BellIcon",
+        ImageColor3 = Colors.Text,
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.new(0, BELL_ICON_SIZE, 0, BELL_ICON_SIZE),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(BELL_ICON_SIZE, BELL_ICON_SIZE),
+        ScaleType = Enum.ScaleType.Fit,
         Parent = iconColumn,
     })
-    Create.ApplyIcon(bellIcon, NotificationIcons.Default or "rbxassetid://10709775704")
+    Create.ApplyIcon(bellIcon, iconValue or NotificationIcons.Default or "rbxassetid://10709775704")
     Create.Instance("UIAspectRatioConstraint", { Parent = bellIcon })
 
-    local separatorX = CARD_PADDING_X + ICON_COLUMN_WIDTH + SEPARATOR_SPACING
+    local separatorX = CARD_PADDING_X + ICON_BOX_SIZE + SEPARATOR_SPACING
     Create.Instance("Frame", {
         Name = "VerticalSeparator",
         BackgroundColor3 = Colors.Border,
+        BackgroundTransparency = 0.35,
         BorderSizePixel = 0,
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, separatorX, 0.5, 0),
-        Size = UDim2.new(0, SEPARATOR_WIDTH, 0, SEPARATOR_HEIGHT),
+        Size = UDim2.new(0, SEPARATOR_WIDTH, 1, -26),
         Parent = notification,
     })
 
@@ -11381,18 +12252,35 @@ local function BuildHorizontalLayout(notification: Frame): (ImageLabel, TextLabe
     local textLayout = Create.ListLayout(textColumn, TEXT_SPACING)
     textLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
+    local countdownBadge = Create.Instance("Frame", {
+        Name = "CountdownBadge",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -COUNTDOWN_RIGHT, 0, COUNTDOWN_TOP),
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(COUNTDOWN_MIN_WIDTH, COUNTDOWN_HEIGHT),
+        Parent = notification,
+    })
+    Create.Corner(countdownBadge, Sizes.Corner.Full or 100)
+    Create.Stroke(countdownBadge, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Padding(countdownBadge, 0, 0, 8, 8)
+
     local countdownLabel = Create.Instance("TextLabel", {
         Name = "CountdownLabel",
         FontFace = Fonts.Medium,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Colors.TextDark,
         Text = "",
-        TextXAlignment = Enum.TextXAlignment.Right,
+        TextXAlignment = Enum.TextXAlignment.Center,
         BackgroundTransparency = 1,
-        TextSize = 12,
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -COUNTDOWN_RIGHT, 0, COUNTDOWN_TOP),
-        Size = UDim2.new(0, COUNTDOWN_WIDTH, 0, 16),
-        Parent = notification,
+        TextSize = 10,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.new(0, 0, 1, 0),
+        Parent = countdownBadge,
     })
 
     return bellIcon, countdownLabel, textLayout
@@ -11405,9 +12293,10 @@ local function BuildTitle(parent: Frame, title: string)
         TextColor3 = Colors.Text,
         Text = title,
         TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Bottom,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Section,
+        TextSize = 13,
         Size = UDim2.new(1, 0, 0, TITLE_HEIGHT),
         LayoutOrder = 1,
         Parent = parent,
@@ -11422,12 +12311,12 @@ local function BuildDescription(parent: Frame, description: string)
     Create.Instance("TextLabel", {
         Name = "ContentText",
         FontFace = Fonts.Light,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Colors.TextDark,
         Text = description,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextWrapped = true,
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Small,
+        TextSize = 11,
         Size = UDim2.new(1, 0, 0, DESCRIPTION_MIN_HEIGHT),
         AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = 2,
@@ -11531,16 +12420,17 @@ function Notification.Show(
     local notification = Create.Instance("Frame", {
         Name = NotificationDefaults.InstanceName or "Notification",
         BackgroundColor3 = Colors.Background,
-        BackgroundTransparency = 0.05,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
         AnchorPoint = Vector2.new(0, 1),
         Size = UDim2.new(1, 0, 0, 0),
-        ClipsDescendants = true,
+        ClipsDescendants = false,
         Position = UDim2.new(1, FAN_ENTRY_OFFSET_X, 1, 0),
         Parent = container,
     })
 
     local _, scale = BuildCard(notification)
-    local bellIcon, countdownLabel, textLayout = BuildHorizontalLayout(notification)
+    local bellIcon, countdownLabel, textLayout = BuildHorizontalLayout(notification, config.Icon)
     local textColumn = textLayout.Parent :: Frame
     BuildTitle(textColumn, title)
     BuildDescription(textColumn, description)
@@ -11588,6 +12478,38 @@ function Notification.Show(
     return notification
 end
 
+if type(Colors.OnThemeChanged) == "function" then
+    Colors:OnThemeChanged(function()
+        for _, list in pairs(ActiveNotifications) do
+            for _, notif in ipairs(list) do
+                if notif and notif.Parent then
+                    notif.BackgroundColor3 = Colors.Background
+                    for _, desc in ipairs(notif:GetDescendants()) do
+                        if desc.Name == "SurfaceBacklight" and desc:IsA("Frame") then
+                            desc.BackgroundColor3 = Colors.Accent or Colors.Text
+                        elseif desc.Name == "BellIcon" and desc:IsA("ImageLabel") then
+                            desc.ImageColor3 = Colors.Text
+                        elseif desc.Name == "CountdownBadge" and desc:IsA("Frame") then
+                            desc.BackgroundColor3 = Colors.Secondary
+                        elseif
+                            (desc.Name == "CountdownLabel" or desc.Name == "ContentText")
+                            and desc:IsA("TextLabel")
+                        then
+                            desc.TextColor3 = Colors.TextDark
+                        elseif desc.Name == "ContentTitle" and desc:IsA("TextLabel") then
+                            desc.TextColor3 = Colors.Text
+                        elseif desc.Name == "VerticalSeparator" and desc:IsA("Frame") then
+                            desc.BackgroundColor3 = Colors.Border
+                        elseif desc:IsA("UIStroke") then
+                            desc.Color = Colors.Border
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
 return Notification
 end
 
@@ -11603,6 +12525,7 @@ local Create = __require("Utils.Create")
 local Tween = __require("Utils.Tween")
 local Draggable = __require("Utils.Draggable")
 local SmartAlign = __require("Utils.SmartAlign")
+local Tooltip = __require("Utils.Tooltip")
 local Device = __require("Utils.Device")
 local Colors = __require("Constants.Colors")
 local Sizes = __require("Constants.Sizes")
@@ -13655,6 +14578,7 @@ function Window:Destroy()
 
     if self._screenGui then
         SmartAlign.Cleanup(self._screenGui)
+        Tooltip.Cleanup(self._screenGui)
     end
 
     if self._acrylicBlur then
@@ -13767,6 +14691,7 @@ AcrylicUI.Utils = {
     Tween = __require("Utils.Tween"),
     Draggable = __require("Utils.Draggable"),
     SmartAlign = __require("Utils.SmartAlign"),
+    Tooltip = __require("Utils.Tooltip"),
     Device = __require("Utils.Device"),
     IconResolver = IconResolver,
     MediaManager = MediaManager,
@@ -13949,6 +14874,7 @@ export type ButtonConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Icon: IconValue?,
     Callback: (() -> ())?,
 }
@@ -13957,6 +14883,7 @@ export type ToggleConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Default: boolean?,
     Flag: string?,
     Callback: ((enabled: boolean) -> ())?,
@@ -13966,6 +14893,7 @@ export type SliderConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Min: number?,
     Max: number?,
     Default: number?,
@@ -13978,6 +14906,7 @@ export type DropdownConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Options: { any }?,
     OptionIcons: { [string]: IconValue }?,
     DefaultOptionIcon: IconValue?,
@@ -13992,6 +14921,7 @@ export type KeybindConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Default: Enum.KeyCode?,
     Flag: string?,
     Callback: (() -> ())?,
@@ -14001,6 +14931,7 @@ export type ColorPickerConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Default: Color3?,
     Flag: string?,
     Callback: ((color: Color3) -> ())?,
@@ -14010,6 +14941,7 @@ export type TextBoxConfig = {
     Name: string?,
     Description: string?,
     Desc: string?,
+    Tooltip: string?,
     Default: string?,
     Placeholder: string?,
     ClearOnFocus: boolean?,
@@ -14719,6 +15651,7 @@ function Create.ComponentLabel(
         TextColor3 = Constants.Colors.Text,
         Text = text,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         Position = if hasDescription
             then UDim2.new(
@@ -16512,6 +17445,389 @@ function SmartAlign.Cleanup(parentHint: Instance?)
 end
 
 return SmartAlign
+end
+
+__modules["Utils.Tooltip"] = function()
+--[[
+    AcrylicUI - Tooltip Manager
+
+    Floating monochrome tooltip that automatically appears when a component's
+    title or description is truncated (or when explicit Tooltip text is provided).
+]]
+
+local Services = __require("Utils.Services")
+local Create = __require("Utils.Create")
+local Colors = __require("Constants.Colors")
+local Sizes = __require("Constants.Sizes")
+local Fonts = __require("Constants.Fonts")
+local Layers = __require("Constants.Layers")
+local RandomString = __require("Utils.RandomString")
+
+local Tooltip = {}
+
+export type TooltipPayload = {
+    Title: string?,
+    Text: string?,
+    Tooltip: string?,
+    Labels: { TextLabel }?,
+    Force: boolean?,
+    Trigger: GuiObject?,
+    Window: any?,
+}
+
+type TooltipHostState = {
+    Root: GuiBase2d,
+    Frame: Frame,
+    Stroke: UIStroke,
+    Scale: UIScale,
+    TitleLabel: TextLabel,
+    BodyLabel: TextLabel,
+    ThemeConn: { Disconnect: () -> () }?,
+    ActiveOwner: GuiObject?,
+    Token: number,
+}
+
+local Hosts: { [Instance]: TooltipHostState } = {}
+
+local function resolveHostRoot(target: GuiObject, windowHint: any?): GuiBase2d?
+    if windowHint and windowHint._screenGui and windowHint._screenGui.Parent then
+        return windowHint._screenGui
+    end
+    local ancestor = target:FindFirstAncestorOfClass("ScreenGui")
+    if ancestor then
+        return ancestor
+    end
+    return nil
+end
+
+local function isAnyLabelTruncated(labels: { TextLabel }?): boolean
+    if type(labels) ~= "table" then
+        return false
+    end
+    for _, label in ipairs(labels) do
+        if label and label.Parent and label.Visible and label.Text ~= "" and not label.TextFits then
+            return true
+        end
+    end
+    return false
+end
+
+local function applyTheme(host: TooltipHostState)
+    if not host.Frame or not host.Frame.Parent then
+        return
+    end
+    host.Frame.BackgroundColor3 = Colors.Background
+    host.Stroke.Color = Colors.AccentBorder or Colors.Border
+    host.TitleLabel.TextColor3 = Colors.Text
+    host.BodyLabel.TextColor3 = Colors.TextDark
+end
+
+local function getOrCreateHost(root: GuiBase2d): TooltipHostState
+    local existing = Hosts[root]
+    if existing and existing.Frame and existing.Frame.Parent == root then
+        return existing
+    end
+    if existing and existing.ThemeConn then
+        existing.ThemeConn:Disconnect()
+    end
+
+    local tipZ = (Layers.Tooltip and Layers.Tooltip.Container) or 5000
+    local frame = Create.Instance("Frame", {
+        Name = RandomString.new(),
+        PreserveName = true,
+        Active = false,
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        AutomaticSize = Enum.AutomaticSize.XY,
+        Size = UDim2.fromOffset(0, 0),
+        Visible = false,
+        ZIndex = tipZ,
+        Parent = root,
+    })
+    Create.Corner(frame, Sizes.Corner.Medium or 8)
+    local stroke = Create.Stroke(frame, Colors.AccentBorder or Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Gradient(stroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+        Rotation = 90,
+    })
+    Create.Shadow(frame, {
+        Transparency = 0.35,
+        BlurRadius = 12,
+        Offset = UDim2.fromOffset(0, 4),
+        ShowBehindParent = false,
+    })
+    Create.Padding(frame, 7, 7, 10, 10)
+    Create.Instance("UISizeConstraint", {
+        MaxSize = Vector2.new(290, 180),
+        Parent = frame,
+    })
+    Create.ListLayout(frame, 2, Enum.SortOrder.LayoutOrder)
+
+    local scale = Create.Instance("UIScale", {
+        Scale = 0.95,
+        Parent = frame,
+    })
+
+    local titleLabel = Create.Instance("TextLabel", {
+        Name = "TooltipTitle",
+        FontFace = Fonts.Medium,
+        TextColor3 = Colors.Text,
+        Text = "",
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        AutomaticSize = Enum.AutomaticSize.XY,
+        Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1,
+        LayoutOrder = 1,
+        ZIndex = tipZ + 1,
+        Parent = frame,
+    })
+
+    local bodyLabel = Create.Instance("TextLabel", {
+        Name = "TooltipBody",
+        FontFace = Fonts.Light,
+        TextColor3 = Colors.TextDark,
+        Text = "",
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        AutomaticSize = Enum.AutomaticSize.XY,
+        Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = 2,
+        ZIndex = tipZ + 1,
+        Parent = frame,
+    })
+
+    local state: TooltipHostState = {
+        Root = root,
+        Frame = frame,
+        Stroke = stroke,
+        Scale = scale,
+        TitleLabel = titleLabel,
+        BodyLabel = bodyLabel,
+        ThemeConn = nil,
+        ActiveOwner = nil,
+        Token = 0,
+    }
+
+    if type(Colors.OnThemeChanged) == "function" then
+        state.ThemeConn = Colors:OnThemeChanged(function()
+            applyTheme(state)
+        end)
+    end
+
+    Hosts[root] = state
+    return state
+end
+
+local function positionHostForTarget(host: TooltipHostState, target: GuiObject)
+    local rootAbs = host.Root.AbsolutePosition
+    local rootSize = host.Root.AbsoluteSize
+    if rootSize.X <= 1 or rootSize.Y <= 1 then
+        local cam = workspace.CurrentCamera
+        rootSize = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+    end
+
+    local targetAbs = target.AbsolutePosition
+    local targetSize = target.AbsoluteSize
+    local tipSize = host.Frame.AbsoluteSize
+
+    local relLeft = targetAbs.X - rootAbs.X
+    local relTop = targetAbs.Y - rootAbs.Y
+
+    local tipX = math.round(relLeft + (targetSize.X - tipSize.X) * 0.5)
+    tipX = math.clamp(tipX, 8, math.max(8, rootSize.X - tipSize.X - 8))
+
+    local gap = 6
+    local tipY = relTop - tipSize.Y - gap
+    if tipY < 62 then
+        tipY = relTop + targetSize.Y + gap
+    end
+    tipY = math.clamp(tipY, 8, math.max(8, rootSize.Y - tipSize.Y - 8))
+
+    host.Frame.Position = UDim2.fromOffset(tipX, tipY)
+end
+
+local function showHost(
+    host: TooltipHostState,
+    target: GuiObject,
+    titleText: string,
+    bodyText: string?
+)
+    if not host.Frame or not host.Frame.Parent or not target.Parent then
+        return
+    end
+
+    applyTheme(host)
+    host.TitleLabel.Text = titleText
+    if bodyText and bodyText ~= "" then
+        host.BodyLabel.Text = bodyText
+        host.BodyLabel.Visible = true
+    else
+        host.BodyLabel.Text = ""
+        host.BodyLabel.Visible = false
+    end
+
+    host.Frame.Visible = true
+    host.Frame.BackgroundTransparency = 0.25
+    host.TitleLabel.TextTransparency = 0.25
+    host.BodyLabel.TextTransparency = 0.25
+    host.Stroke.Transparency = 0.45
+    host.Scale.Scale = 0.94
+
+    -- Wait one layout pass so AutomaticSize resolves before clamping coordinates
+    positionHostForTarget(host, target)
+    task.defer(function()
+        if host.ActiveOwner == target and host.Frame.Visible then
+            positionHostForTarget(host, target)
+        end
+    end)
+
+    local info = TweenInfo.new(0.14, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    local function play(inst: Instance, props: { [string]: any })
+        local ok, tween = pcall(function()
+            return Services.TweenService:Create(inst, info, props)
+        end)
+        if ok and tween then
+            tween:Play()
+        else
+            for k, v in pairs(props) do
+                (inst :: any)[k] = v
+            end
+        end
+    end
+
+    play(host.Frame, { BackgroundTransparency = 0.02 })
+    play(host.TitleLabel, { TextTransparency = 0 })
+    play(host.BodyLabel, { TextTransparency = 0 })
+    play(host.Stroke, { Transparency = 0.15 })
+    play(host.Scale, { Scale = 1 })
+end
+
+local function hideHost(host: TooltipHostState)
+    host.Token += 1
+    host.ActiveOwner = nil
+    if host.Frame and host.Frame.Parent then
+        host.Frame.Visible = false
+    end
+end
+
+function Tooltip.Attach(
+    target: GuiObject,
+    getPayload: () -> TooltipPayload,
+    triggerOverride: GuiObject?,
+    windowHint: any?
+): { Disconnect: () -> () }
+    local trigger = triggerOverride or target
+    local connections: { RBXScriptConnection } = {}
+    local hoverToken = 0
+    local activeHost: TooltipHostState? = nil
+
+    local function cancelAndHide()
+        hoverToken += 1
+        if activeHost and activeHost.ActiveOwner == target then
+            hideHost(activeHost)
+        end
+        activeHost = nil
+    end
+
+    table.insert(
+        connections,
+        trigger.MouseEnter:Connect(function()
+            hoverToken += 1
+            local token = hoverToken
+
+            task.delay(0.24, function()
+                if hoverToken ~= token or not target.Parent then
+                    return
+                end
+
+                local payload = getPayload()
+                if not payload then
+                    return
+                end
+
+                local customTip = payload.Tooltip
+                local hasCustom = type(customTip) == "string" and customTip ~= ""
+                local truncated = isAnyLabelTruncated(payload.Labels)
+                if not payload.Force and not hasCustom and not truncated then
+                    return
+                end
+
+                local titleText = if hasCustom
+                    then tostring(customTip)
+                    else tostring(payload.Title or "")
+                local bodyText = if hasCustom
+                    then (if type(payload.Text) == "string" and payload.Text ~= ""
+                        then payload.Text
+                        else nil)
+                    else payload.Text
+
+                if titleText == "" and (not bodyText or bodyText == "") then
+                    return
+                end
+
+                local root = resolveHostRoot(target, payload.Window or windowHint)
+                if not root then
+                    return
+                end
+
+                local host = getOrCreateHost(root)
+                activeHost = host
+                host.Token += 1
+                host.ActiveOwner = target
+                showHost(host, target, titleText, bodyText)
+            end)
+        end)
+    )
+
+    table.insert(connections, trigger.MouseLeave:Connect(cancelAndHide))
+    table.insert(
+        connections,
+        target:GetPropertyChangedSignal("Visible"):Connect(function()
+            if not target.Visible then
+                cancelAndHide()
+            end
+        end)
+    )
+
+    return {
+        Disconnect = function()
+            cancelAndHide()
+            for _, conn in ipairs(connections) do
+                conn:Disconnect()
+            end
+            table.clear(connections)
+        end,
+    }
+end
+
+function Tooltip.Cleanup(root: Instance?)
+    if not root then
+        return
+    end
+    local host = Hosts[root]
+    if not host then
+        return
+    end
+    Hosts[root] = nil
+    if host.ThemeConn then
+        host.ThemeConn:Disconnect()
+        host.ThemeConn = nil
+    end
+    if host.Frame and host.Frame.Parent then
+        host.Frame:Destroy()
+    end
+end
+
+return Tooltip
 end
 
 __modules["Utils.Tween"] = function()

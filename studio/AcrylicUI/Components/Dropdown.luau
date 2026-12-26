@@ -184,13 +184,13 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
     end
 
     -- Description
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.SectionHeaderHeight or 25),
         UDim2.new(
             1,
-            -(DropdownSizes.DescriptionRightPadding or 155),
+            -(DropdownSizes.DescriptionRightPadding or 162),
             0,
             Sizes.Component.DescriptionHeight or 14
         )
@@ -222,7 +222,7 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
 
     if not self._inline then
         Create.Corner(self._display, Sizes.Corner.Medium)
-        Create.Stroke(self._display)
+        self._displayStroke = Create.Stroke(self._display)
     end
 
     -- Selected label
@@ -291,8 +291,11 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
+    self._optionEntries = {}
 
     self:Connect(toggleBtn.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -303,6 +306,7 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
     end)
 
     self:Connect(toggleBtn.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
@@ -310,6 +314,49 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
             end
             if not self._expanded then
                 Tween.Create(self._arrow, { ImageColor3 = Colors.TextDark }, "Fast")
+            end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._display and not self._inline then
+            self._display.BackgroundColor3 = Colors.SurfaceElevated or Colors.Secondary
+        end
+        if self._displayStroke then
+            self._displayStroke.Color = Colors.Border
+        end
+        if self._selectedLabel then
+            self._selectedLabel.TextColor3 = Colors.Text
+        end
+        if self._arrow then
+            self._arrow.ImageColor3 = if self._expanded or self._hovered
+                then Colors.Text
+                else Colors.TextDark
+        end
+        if self._optionsContainer then
+            self._optionsContainer.BackgroundColor3 = Colors.Background
+        end
+        if self._popupStroke then
+            self._popupStroke.Color = Colors.Border
+        end
+        for _, entry in ipairs(self._optionEntries) do
+            local isSel = self:_IsSelected(entry.Option)
+            if entry.Indicator and entry.Indicator.Parent then
+                entry.Indicator.BackgroundColor3 = Colors.Accent or Colors.Text
+            end
+            if entry.Icon and entry.Icon.Parent then
+                entry.Icon.ImageColor3 = if isSel
+                    then (Colors.Accent or Colors.Text)
+                    else Colors.TextDark
+            end
+            if entry.Text and entry.Text.Parent then
+                entry.Text.TextColor3 = if isSel then Colors.Text else Colors.TextDark
             end
         end
     end)
@@ -378,6 +425,29 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         elseif type(value) == "string" then
             self:SetValue(value, true)
         end
+    end)
+
+    self:BindTooltip(function()
+        if self._inline then
+            return {
+                Title = self:_GetFormattedDisplayText(),
+                Text = description,
+                Tooltip = config.Tooltip,
+                Labels = { self._selectedLabel },
+                Trigger = toggleBtn,
+            }
+        end
+
+        local labels = { self._label, self._selectedLabel }
+        if descLabel then
+            table.insert(labels, descLabel)
+        end
+        return {
+            Title = self._name,
+            Text = description,
+            Tooltip = config.Tooltip,
+            Labels = labels,
+        }
     end)
 
     return self
@@ -714,6 +784,7 @@ function Dropdown:_PopulateOptions()
             child:Destroy()
         end
     end
+    self._optionEntries = {}
 
     local filteredOptions = self:_GetFilteredOptions()
     local hasOptions = #filteredOptions > 0
@@ -796,6 +867,13 @@ function Dropdown:_PopulateOptions()
             Size = UDim2.new(1, -(textLeft + (DropdownSizes.OptionTextRightPadding or 10)), 1, 0),
             ZIndex = POPUP_ZINDEX + 2,
             Parent = optionBtn,
+        })
+
+        table.insert(self._optionEntries, {
+            Option = option,
+            Indicator = selectedIndicator,
+            Icon = optionIcon,
+            Text = optionText,
         })
 
         if animateEntries then

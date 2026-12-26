@@ -75,17 +75,17 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         self._frame,
         name,
         hasDescription,
-        Sizes.Toggle.LabelRightPadding or 60
+        Sizes.Toggle.LabelRightPadding or 64
     )
 
     -- Description
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
         UDim2.new(
             1,
-            -(Sizes.Toggle.LabelRightPadding or 60),
+            -(Sizes.Toggle.LabelRightPadding or 64),
             0,
             Sizes.Component.DescriptionHeight or 14
         )
@@ -141,8 +141,10 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(button.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -152,12 +154,31 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
     end)
 
     self:Connect(button.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
         end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._label then
+            self._label.TextColor3 = Colors.Text
+        end
+        self._switchBg.BackgroundColor3 = if self._enabled
+            then Colors.Toggle.Enabled
+            else Colors.Toggle.Disabled
+        self._circle.BackgroundColor3 = if self._enabled
+            then Colors.Toggle.Circle
+            else disabledCircleColor
     end)
 
     self:Connect(button.MouseButton1Click, function()
@@ -184,6 +205,14 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
             self:SetValue(value, true)
         end
     end)
+
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._label, descLabel } else { self._label },
+        Trigger = button,
+    })
 
     return self
 end

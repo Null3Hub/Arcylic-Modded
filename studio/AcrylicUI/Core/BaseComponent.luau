@@ -5,6 +5,7 @@
 ]]
 
 local Create = require(script.Parent.Parent.Utils.Create)
+local Tooltip = require(script.Parent.Parent.Utils.Tooltip)
 local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
 local Defaults = require(script.Parent.Parent.Constants.Defaults)
@@ -124,6 +125,46 @@ function BaseComponent:DisconnectAll()
         connection:Disconnect()
     end
     table.clear(self._connections)
+end
+
+function BaseComponent:OnThemeChanged(callback: (theme: { [string]: any }) -> ())
+    if type(Colors.OnThemeChanged) ~= "function" then
+        return nil
+    end
+
+    local connection = Colors:OnThemeChanged(function(theme)
+        if not self._frame or not self._frame.Parent then
+            return
+        end
+        callback(theme)
+    end)
+
+    if connection then
+        table.insert(self._connections, connection)
+    end
+
+    return connection
+end
+
+function BaseComponent:BindTooltip(options: Tooltip.TooltipPayload | () -> Tooltip.TooltipPayload)
+    if not self._frame then
+        return nil
+    end
+
+    local getPayload = if type(options) == "function"
+        then options
+        else function()
+            return options
+        end
+
+    local payloadSample = getPayload()
+    local trigger = if payloadSample and payloadSample.Trigger then payloadSample.Trigger else nil
+    local binding = Tooltip.Attach(self._frame, getPayload, trigger, self._window)
+    if binding then
+        table.insert(self._connections, binding)
+    end
+
+    return binding
 end
 
 function BaseComponent:Destroy()

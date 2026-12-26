@@ -76,6 +76,10 @@ function Bento.SectionHeader(parent: Instance, config)
                 actionCallback()
             end
         end)
+
+        header:OnThemeChanged(function()
+            actionBtn.TextColor3 = Colors.Link or Colors.Accent
+        end)
     end
 
     function header:SetTitle(newTitle: string)
@@ -476,6 +480,12 @@ function Bento.ItemRow(parent: Instance, window, config)
     })
     Create.Corner(progressFill, Sizes.Corner.Full)
 
+    if config.BadgeColor == nil then
+        mainCard:OnThemeChanged(function()
+            badgeFrame.BackgroundColor3 = Colors.Success or Colors.Accent
+        end)
+    end
+
     local percentLabel = Create.Instance("TextLabel", {
         Name = "Percent",
         FontFace = Fonts.Medium,
@@ -767,6 +777,17 @@ function Bento.StatusCard(parent: Instance, window, config)
             valueLabel.TextColor3 = color
         end
     end
+
+    card:OnThemeChanged(function()
+        card._frame.BackgroundColor3 = Colors.Secondary
+        if card._stroke then
+            card._stroke.Color = Colors.Border
+        end
+        titleLabel.TextColor3 = Colors.TextDark
+        if config.ValueColor == nil then
+            valueLabel.TextColor3 = Colors.Text
+        end
+    end)
 
     return card
 end

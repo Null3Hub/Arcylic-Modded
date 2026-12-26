@@ -102,6 +102,11 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
   const bentoPath = `${uiRoot}/Components/Bento.luau`;
 
   assertIncludes(tabPath, "function Tab:CreateSubTab(name: string)");
+  assertIncludes(tabPath, 'Name = "SubTabIndicator"');
+  assertIncludes(tabPath, 'Name = "SubTabPills"');
+  assertIncludes(tabPath, "function Tab:_SyncSubTabIndicator");
+  assertIncludes(tabPath, "function Tab:_AttachPillScrubbing");
+  assertIncludes(contentSectionPath, "Parent = tab._body or tab._content");
   assertIncludes(tabPath, "function Tab:CreateRow(config)");
   assertIncludes(tabPath, "function Tab:StatusCard(config)");
   assertIncludes(tabPath, "function Tab:CreateCardRow(config)");
@@ -177,37 +182,43 @@ for (const notificationPath of [
 ]) {
   const notificationSource = read(notificationPath);
 
+  assertIncludes(notificationPath, 'Name = "Backdrop"');
+  assertIncludes(notificationPath, 'Name = "SurfaceBacklight"');
   assertIncludes(notificationPath, 'Name = "IconColumn"');
   assertIncludes(notificationPath, 'Name = "BellIcon"');
   assertIncludes(notificationPath, 'Name = "VerticalSeparator"');
   assertIncludes(notificationPath, 'Name = "TextColumn"');
+  assertIncludes(notificationPath, 'Name = "CountdownBadge"');
   assertIncludes(notificationPath, 'Name = "CountdownLabel"');
   assertIncludes(notificationPath, 'Name = "ContentTitle"');
   assertIncludes(notificationPath, 'Name = "ContentText"');
-  assertIncludes(notificationPath, "local CARD_MIN_HEIGHT = 85");
-  assertIncludes(notificationPath, "local CARD_PADDING_X = 16");
-  assertIncludes(notificationPath, "local CARD_PADDING_Y = 16");
-  assertIncludes(notificationPath, "local BELL_ICON_SIZE = 32");
-  assertIncludes(notificationPath, "local ICON_COLUMN_WIDTH = 32");
+  assertIncludes(notificationPath, "local CARD_MIN_HEIGHT = 76");
+  assertIncludes(notificationPath, "local CARD_PADDING_X = 14");
+  assertIncludes(notificationPath, "local CARD_PADDING_Y = 14");
+  assertIncludes(notificationPath, "local ICON_BOX_SIZE = 36");
+  assertIncludes(notificationPath, "local BELL_ICON_SIZE = 18");
   assertIncludes(notificationPath, "local SEPARATOR_WIDTH = 1");
-  assertIncludes(notificationPath, "local SEPARATOR_HEIGHT = 90");
-  assertIncludes(notificationPath, "local SEPARATOR_SPACING = 16");
-  assertIncludes(notificationPath, "local COUNTDOWN_WIDTH = 40");
+  assertIncludes(notificationPath, "local SEPARATOR_SPACING = 12");
+  assertIncludes(notificationPath, "local COUNTDOWN_MIN_WIDTH = 30");
+  assertIncludes(notificationPath, "local COUNTDOWN_HEIGHT = 20");
   assertIncludes(notificationPath, "local COUNTDOWN_TOP = 12");
-  assertIncludes(notificationPath, "local COUNTDOWN_RIGHT = 16");
-  assertIncludes(notificationPath, "local TEXT_SPACING = 4");
-  assertIncludes(notificationPath, "local TEXT_COUNTDOWN_GUTTER = 48");
+  assertIncludes(notificationPath, "local COUNTDOWN_RIGHT = 14");
+  assertIncludes(notificationPath, "local TEXT_SPACING = 3");
+  assertIncludes(notificationPath, "local TEXT_COUNTDOWN_GUTTER = 46");
   assertIncludes(notificationPath, "local function BuildHorizontalLayout");
   assertIncludes(notificationPath, "local function ResizeNotification");
   assertIncludes(notificationPath, "math.max(CARD_MIN_HEIGHT");
   assertIncludes(notificationPath, "+ textLayout.AbsoluteContentSize.Y");
   assertIncludes(notificationPath, "AnchorPoint = Vector2.new(1, 0)");
   assertIncludes(notificationPath, "Position = UDim2.new(1, -COUNTDOWN_RIGHT, 0, COUNTDOWN_TOP)");
-  assertIncludes(notificationPath, "Size = UDim2.new(0, BELL_ICON_SIZE, 0, BELL_ICON_SIZE)");
-  assertIncludes(notificationPath, "Size = UDim2.new(0, SEPARATOR_WIDTH, 0, SEPARATOR_HEIGHT)");
-  assertIncludes(notificationPath, "TextSize = 12");
+  assertIncludes(notificationPath, "Size = UDim2.fromOffset(BELL_ICON_SIZE, BELL_ICON_SIZE)");
+  assertIncludes(notificationPath, "Size = UDim2.new(0, SEPARATOR_WIDTH, 1, -26)");
+  assertIncludes(notificationPath, "BorderStrokePosition = Enum.BorderStrokePosition.Inner");
+  assertIncludes(notificationPath, "Create.Gradient(stroke");
+  assertIncludes(notificationPath, "Create.Shadow(notification");
+  assertIncludes(notificationPath, "TextSize = 10");
   assertIncludes(notificationPath, "Fonts.Medium");
-  assertIncludes(notificationPath, "Color3.fromRGB(153, 153, 153)");
+  assertIncludes(notificationPath, "Colors.TextDark");
   assertIncludes(notificationPath, "Text = tostring(math.ceil(duration)) .. \"s\"");
   assertIncludes(notificationPath, "local function StartCountdown");
   assertIncludes(notificationPath, "countdownLabel.Text = remaining .. \"s\"");
@@ -238,7 +249,7 @@ for (const notificationPath of [
   assertIncludes(notificationPath, "Services.TweenService:Create(inst, tweenInfo, props)");
   assertIncludes(notificationPath, "local function ApplyNotificationZIndex");
   assertIncludes(notificationPath, "descendant:IsA(\"GuiObject\")");
-  assertIncludes(notificationPath, "descendant.ZIndex = baseZIndex + 1");
+  assertIncludes(notificationPath, "descendant.ZIndex = baseZIndex + offset");
   assertIncludes(notificationPath, "if ClosingNotifications[notifFrame] then");
   assertOrdered(
     notificationPath,
@@ -263,7 +274,6 @@ for (const notificationPath of [
   assertNotIncludes(notificationPath, "Tween.Create(timerFill");
   assertNotIncludes(notificationPath, "TimerBar: Frame");
   assertNotIncludes(notificationPath, 'Name = "AppIcon"');
-  assertNotIncludes(notificationPath, "local icon = config.Icon");
   assertNotIncludes(notificationPath, "windowTitle .. \"  ·  \" .. os.date");
   assertNotIncludes(notificationPath, "GetStackY");
   assertNotIncludes(notificationPath, "Create.ListLayout(notification, 6)");
@@ -321,7 +331,23 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
   assertIncludes(`${uiRoot}/Utils/Create.luau`, 'pcall(Instance.new, "UIShadow")');
   assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.Gradient");
   assertIncludes(`${uiRoot}/Core/BaseComponent.luau`, "Create.Shadow");
+  assertIncludes(`${uiRoot}/Core/BaseComponent.luau`, "function BaseComponent:OnThemeChanged");
   assertIncludes(`${uiRoot}/Constants/Colors.luau`, "function Colors:OnThemeChanged");
+  assertIncludes(`${uiRoot}/Constants/Colors.luau`, "self.Toggle.Enabled = accent");
+  assertIncludes(`${uiRoot}/Constants/Colors.luau`, "self.Success = accent");
+  assertIncludes(`${uiRoot}/Components/Toggle.luau`, "self:OnThemeChanged(");
+  assertIncludes(`${uiRoot}/Components/Slider.luau`, "self:OnThemeChanged(");
+  assertIncludes(`${uiRoot}/Components/Button.luau`, "self:OnThemeChanged(");
+  assertIncludes(`${uiRoot}/Components/Tab.luau`, "self:OnThemeChanged(");
+  assertIncludes(`${uiRoot}/Components/Dropdown.luau`, "self:OnThemeChanged(");
+  assertIncludes(`${uiRoot}/Utils/Create.luau`, "TextTruncate = Enum.TextTruncate.AtEnd");
+  assertIncludes(`${uiRoot}/Utils/Tooltip.luau`, "function Tooltip.Attach");
+  assertIncludes(`${uiRoot}/Utils/Tooltip.luau`, "function Tooltip.Cleanup");
+  assertIncludes(`${uiRoot}/Core/BaseComponent.luau`, "function BaseComponent:BindTooltip");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "Tooltip.Cleanup(self._screenGui)");
+  for (const compName of ["Toggle", "Button", "Slider", "Keybind", "TextBox", "Dropdown", "ColorPicker"]) {
+    assertIncludes(`${uiRoot}/Components/${compName}.luau`, "self:BindTooltip(");
+  }
 
   const islandPath = `${uiRoot}/Components/DynamicIsland.luau`;
   assertIncludes(islandPath, "function DynamicIsland:ShowStatus");
@@ -376,12 +402,13 @@ for (const sizesPath of [
 ]) {
   assertIncludes(sizesPath, "LabelCenterOffset = 10");
   assertIncludes(sizesPath, "Slider = {");
+  assertIncludes(sizesPath, "TrackTop = 31");
   assertIncludes(sizesPath, "LabelCenterOffset = 18");
-  assertIncludes(sizesPath, "Width = 320");
+  assertIncludes(sizesPath, "Width = 336");
   assertIncludes(sizesPath, "MinWidth = 260");
-  assertIncludes(sizesPath, "Height = 85");
+  assertIncludes(sizesPath, "Height = 76");
   assertIncludes(sizesPath, "SafeMargin = 16");
-  assertIncludes(sizesPath, "RightOffset = 344");
+  assertIncludes(sizesPath, "RightOffset = 352");
   assertIncludes(sizesPath, "BottomOffset = 24");
 }
 
@@ -398,6 +425,8 @@ for (const sliderPath of [
   "studio/AcrylicUI/Components/Slider.luau",
 ]) {
   assertIncludes(sliderPath, "Sizes.Slider.LabelCenterOffset or 18");
+  assertIncludes(sliderPath, "Sizes.Slider.TrackTop or 31");
+  assertIncludes(sliderPath, "label.TextTruncate = Enum.TextTruncate.AtEnd");
 }
 
 for (const tweenPath of [
@@ -408,3 +437,5 @@ for (const tweenPath of [
   assertIncludes(tweenPath, "Services.TweenService:Create(instance, tweenInfo, properties)");
   assertIncludes(tweenPath, "if not tween then");
 }
+
+assertIncludes("src.lua.txt", '__modules["Utils.Tooltip"]');

@@ -67,7 +67,7 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         self._label.Visible = false
     end
 
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
@@ -142,8 +142,10 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
+        self._hovered = true
         if not self._blocked and not self._input:IsFocused() then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -153,11 +155,32 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
     end)
 
     self:Connect(self._frame.MouseLeave, function()
+        self._hovered = false
         if not self._blocked and not self._input:IsFocused() then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._container and not inline then
+            self._container.BackgroundColor3 = Colors.SurfaceElevated or Colors.Secondary
+        end
+        if self._stroke then
+            self._stroke.Color = if self._input:IsFocused()
+                then Colors.Accent
+                elseif self._hovered then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        self._input.TextColor3 = Colors.Text
+        self._input.PlaceholderColor3 = Colors.TextDark
+        if self._icon then
+            self._icon.ImageColor3 = if self._input:IsFocused()
+                then Colors.Text
+                else Colors.TextDark
         end
     end)
 
@@ -223,6 +246,18 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         if type(value) == "string" then
             self:SetText(value)
         end
+    end)
+
+    self:BindTooltip(function()
+        return {
+            Title = if inline then (if self._text ~= "" then self._text else placeholder) else name,
+            Text = if inline then nil else description,
+            Tooltip = config.Tooltip,
+            Labels = if inline
+                then { self._input }
+                elseif descLabel then { self._label, descLabel }
+                else { self._label },
+        }
     end)
 
     return self

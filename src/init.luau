@@ -57,6 +57,7 @@ AcrylicUI.Utils = {
     Tween = require(script.Utils.Tween),
     Draggable = require(script.Utils.Draggable),
     SmartAlign = require(script.Utils.SmartAlign),
+    Tooltip = require(script.Utils.Tooltip),
     Device = require(script.Utils.Device),
     IconResolver = IconResolver,
     MediaManager = MediaManager,

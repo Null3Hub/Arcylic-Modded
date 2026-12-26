@@ -36,13 +36,13 @@ function Keybind.new(parent: Instance, config, window)
         Window = window,
     })
 
-    Create.ComponentLabel(self._frame, name, hasDescription)
+    self._titleLabel = Create.ComponentLabel(self._frame, name, hasDescription, 90)
 
-    Create.Description(
+    local descLabel = Create.Description(
         self._frame,
         description,
         UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
-        UDim2.new(0, KeybindSizes.LabelWidth or 200, 0, Sizes.Component.DescriptionHeight or 14)
+        UDim2.new(1, -90, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
     self._box = Create.Instance("Frame", {
@@ -140,13 +140,20 @@ function Keybind.new(parent: Instance, config, window)
             self._label.Text = displayText
             Tween.Create(self._label, { TextColor3 = Colors.TextDark }, "Fast")
             Tween.Create(boxStroke, { Color = Colors.Border, Transparency = 0.2 }, "Fast")
+            local padRight = w + 28
+            self._titleLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.LabelHeight or 20)
+            if descLabel then
+                descLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.DescriptionHeight or 14)
+            end
         end
     end
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -156,11 +163,29 @@ function Keybind.new(parent: Instance, config, window)
     end)
 
     self:Connect(self._frame.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        self._box.BackgroundColor3 = Colors.Canvas or Colors.Secondary
+        if self._listening then
+            self._label.TextColor3 = Colors.Accent
+            boxStroke.Color = Colors.AccentBorder or Colors.Accent
+        else
+            self._label.TextColor3 = Colors.TextDark
+            boxStroke.Color = Colors.Border
         end
     end)
 
@@ -209,6 +234,14 @@ function Keybind.new(parent: Instance, config, window)
     end)
 
     refresh()
+
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._titleLabel, descLabel } else { self._titleLabel },
+    })
+
     return self
 end
 

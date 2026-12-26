@@ -106,8 +106,9 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     local value = normalizeValue(config.Default, SliderDefaults.Value, min, max, increment)
     local description = Create.GetDescription(config)
     local hasDescription = description ~= nil
-    local height = hasDescription and (Sizes.Slider.HeightWithDescription or 56)
-        or Sizes.Slider.Height
+    local height = if hasDescription
+        then (Sizes.Slider.HeightWithDescription or 60)
+        else (Sizes.Slider.Height or 46)
 
     local self = BaseComponent.new(Slider, {
         Parent = parent,
@@ -124,35 +125,35 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     self._callback = config.Callback or function() end
     self._dragging = false
 
-    -- Label
+    local trackPadding = Sizes.Slider.TrackHorizontalPadding or 12
+    local headerTop = if hasDescription
+        then (Sizes.Slider.HeaderTopWithDescription or 6)
+        else (Sizes.Slider.HeaderTop or 7)
+    local valueWidth = Sizes.Slider.ValueWidth or 44
+    local valueRightOffset = Sizes.Slider.ValueRightOffset or 56
+
+    -- Top row: Title left + Value readout right (never overlaps slider track below)
     local label = Create.ComponentLabel(
         self._frame,
         name,
         hasDescription,
-        Sizes.Slider.DescriptionRightPadding or 80,
+        Sizes.Slider.DescriptionRightPadding or 72,
         Sizes.Slider.LabelCenterOffset or 18
     )
+    label.Position = UDim2.new(0, trackPadding, 0, headerTop)
+    label.Size = UDim2.new(1, -(trackPadding + valueRightOffset + 4), 0, 18)
+    label.TextTruncate = Enum.TextTruncate.AtEnd
+    self._label = label
 
-    -- Description
-    Create.Description(
+    -- Description (optional middle line)
+    local descLabel = Create.Description(
         self._frame,
         description,
-        UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Slider.DescriptionTop or 22),
-        UDim2.new(
-            1,
-            -(Sizes.Slider.DescriptionRightPadding or 80),
-            0,
-            Sizes.Component.DescriptionHeight or 14
-        )
+        UDim2.new(0, trackPadding, 0, Sizes.Slider.DescriptionTop or 24),
+        UDim2.new(1, -(trackPadding * 2), 0, Sizes.Component.DescriptionHeight or 14)
     )
 
-    if not hasDescription then
-        label.Position = UDim2.new(0, 12, 0.5, -10)
-        label.Size = UDim2.new(0, Sizes.Slider.LabelWidth or 86, 0, 20)
-        label.TextTruncate = Enum.TextTruncate.AtEnd
-    end
-
-    -- Value display
+    -- Value display aligned on the right of the header row
     self._valueLabel = Create.Instance("TextLabel", {
         Name = "Value",
         FontFace = Fonts.Medium,
@@ -160,36 +161,23 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Text = tostring(self._value),
         TextXAlignment = Enum.TextXAlignment.Right,
         BackgroundTransparency = 1,
-        Position = if hasDescription
-            then UDim2.new(
-                1,
-                -(Sizes.Slider.ValueRightOffset or 44),
-                0,
-                Sizes.Slider.HeaderTopWithDescription or 4
-            )
-            else UDim2.new(1, -(Sizes.Slider.ValueRightOffset or 46), 0.5, -10),
+        Position = UDim2.new(1, -valueRightOffset, 0, headerTop),
         TextSize = Fonts.Size.Small,
-        Size = UDim2.new(0, Sizes.Slider.ValueWidth or 34, 0, Sizes.Component.LabelHeight or 20),
+        Size = UDim2.new(0, valueWidth, 0, 18),
         Parent = self._frame,
     })
 
-    -- Track background
+    -- Bottom row: full-width slider track below title (and description when present)
     local trackHeight = Sizes.Slider.TrackHeight or 5
+    local trackTop = if hasDescription
+        then (Sizes.Slider.TrackTopWithDescription or 45)
+        else (Sizes.Slider.TrackTop or 31)
     self._track = Create.Instance("Frame", {
         Name = "Track",
         BackgroundColor3 = Colors.SurfaceElevated or Colors.Background,
-        Position = if hasDescription
-            then UDim2.new(
-                0,
-                Sizes.Slider.TrackHorizontalPadding or 10,
-                0,
-                Sizes.Slider.TrackTopWithDescription or 39
-            )
-            else UDim2.new(0, 104, 0.5, -math.floor(trackHeight / 2)),
+        Position = UDim2.new(0, trackPadding, 0, trackTop),
         BorderSizePixel = 0,
-        Size = if hasDescription
-            then UDim2.new(1, -((Sizes.Slider.TrackHorizontalPadding or 10) * 2), 0, trackHeight)
-            else UDim2.new(1, -154, 0, trackHeight),
+        Size = UDim2.new(1, -(trackPadding * 2), 0, trackHeight),
         Parent = self._frame,
     })
 
@@ -200,7 +188,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     local initialFill = (self._value - self._min) / range
     self._fill = Create.Instance("Frame", {
         Name = "Fill",
-        BackgroundColor3 = Colors.Success or Colors.Accent,
+        BackgroundColor3 = Colors.Accent,
         BorderSizePixel = 0,
         Size = UDim2.new(initialFill, 0, 1, 0),
         Parent = self._track,
@@ -221,7 +209,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Parent = self._fill,
     })
     Create.Corner(self._thumb, Sizes.Corner.Full)
-    Create.Stroke(self._thumb, Colors.Background, 0.3, 1.5)
+    self._thumbStroke = Create.Stroke(self._thumb, Colors.Background, 0.3, 1.5)
 
     local thumbScale = Create.Instance("UIScale", {
         Scale = 1,
@@ -230,8 +218,10 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
 
     local normalBg = CommonDefaults.SurfaceTransparency or 0.22
     local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
+        self._hovered = true
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
             if self._stroke then
@@ -241,11 +231,31 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     end)
 
     self:Connect(self._frame.MouseLeave, function()
+        self._hovered = false
         if not self._blocked then
             Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
             if self._stroke then
                 Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
             end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._label then
+            self._label.TextColor3 = Colors.Text
+        end
+        self._valueLabel.TextColor3 = Colors.Text
+        self._track.BackgroundColor3 = Colors.SurfaceElevated or Colors.Background
+        self._fill.BackgroundColor3 = Colors.Accent
+        self._thumb.BackgroundColor3 = Colors.Text
+        if self._thumbStroke then
+            self._thumbStroke.Color = Colors.Background
         end
     end)
 
@@ -306,6 +316,13 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
             self:SetValue(configValue)
         end
     end)
+
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._label, descLabel } else { self._label },
+    })
 
     return self
 end

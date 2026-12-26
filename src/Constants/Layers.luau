@@ -40,6 +40,10 @@ local Layers = {
     DynamicIsland = {
         Container = 3000,
     },
+
+    Tooltip = {
+        Container = 5000,
+    },
 }
 
 return Layers

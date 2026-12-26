@@ -9,6 +9,7 @@ local Create = require(script.Parent.Parent.Utils.Create)
 local Tween = require(script.Parent.Parent.Utils.Tween)
 local Draggable = require(script.Parent.Parent.Utils.Draggable)
 local SmartAlign = require(script.Parent.Parent.Utils.SmartAlign)
+local Tooltip = require(script.Parent.Parent.Utils.Tooltip)
 local Device = require(script.Parent.Parent.Utils.Device)
 local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
@@ -2061,6 +2062,7 @@ function Window:Destroy()
 
     if self._screenGui then
         SmartAlign.Cleanup(self._screenGui)
+        Tooltip.Cleanup(self._screenGui)
     end
 
     if self._acrylicBlur then

@@ -1,9 +1,11 @@
 --[[
     AcrylicUI - Notification System
 
-    Toast-style notifications with auto-dismiss.
-    Acrylic blur + window-matching background on each card.
-    Container anchored bottom-right. Cascade-style stacking with scale + fade.
+    Toast-style notifications aligned with the v2.0 monochrome surface design:
+      - Window-matched dark surface, 14px rounded corners, 1px hairline gradient stroke, UIShadow
+      - Rounded icon container badge with swinging bell / custom icon + inset vertical hairline
+      - Pill countdown chip ("4s") matching DynamicIsland & TrackerCard badges
+      - Cascade stacking with scale + exponential slide + fade
 ]]
 
 local Create = require(script.Parent.Parent.Utils.Create)
@@ -23,21 +25,21 @@ local NotificationSizes = Sizes.Notification or {}
 
 -- ── Constants ────────────────────────────────────────────────
 
-local CARD_MIN_HEIGHT = 85
-local CARD_PADDING_X = 16
-local CARD_PADDING_Y = 16
-local ICON_COLUMN_WIDTH = 32
-local BELL_ICON_SIZE = 32
+local CARD_MIN_HEIGHT = 76
+local CARD_PADDING_X = 14
+local CARD_PADDING_Y = 14
+local ICON_BOX_SIZE = 36
+local BELL_ICON_SIZE = 18
 local SEPARATOR_WIDTH = 1
-local SEPARATOR_HEIGHT = 90
-local SEPARATOR_SPACING = 16
-local COUNTDOWN_WIDTH = 40
+local SEPARATOR_SPACING = 12
+local COUNTDOWN_MIN_WIDTH = 30
+local COUNTDOWN_HEIGHT = 20
 local COUNTDOWN_TOP = 12
-local COUNTDOWN_RIGHT = 16
-local TEXT_SPACING = 4
-local TEXT_COUNTDOWN_GUTTER = 48
-local TITLE_HEIGHT = 20
-local DESCRIPTION_MIN_HEIGHT = 16
+local COUNTDOWN_RIGHT = 14
+local TEXT_SPACING = 3
+local TEXT_COUNTDOWN_GUTTER = 46
+local TITLE_HEIGHT = 18
+local DESCRIPTION_MIN_HEIGHT = 15
 local BELL_SWING_DURATION = 0.8
 local BELL_SWING_ANGLE = 12
 
@@ -52,7 +54,9 @@ local ANIM_DURATION = 0.4
 
 local Containers: { [ScreenGui]: Frame } = {}
 local ActiveNotifications: { [Frame]: { Frame } } = {}
-local NotificationData: { [Frame]: { BellIcon: ImageLabel, Scale: UIScale, CountdownLabel: TextLabel } } =
+local NotificationData: {
+    [Frame]: { BellIcon: ImageLabel, Scale: UIScale, CountdownLabel: TextLabel },
+} =
     {}
 local ClosingNotifications: { [Frame]: boolean } = {}
 local NotificationBlur: { [Frame]: any } = {}
@@ -64,6 +68,7 @@ export type NotificationConfig = {
     Title: string?,
     Description: string?,
     Duration: number?,
+    Icon: (string | number)?,
 }
 
 -- ── Bell Animation ───────────────────────────────────────────
@@ -185,15 +190,15 @@ end
 
 local function GetViewportWidth(): number
     local camera = workspace.CurrentCamera
-    if camera then
+    if camera and camera.ViewportSize.X > 1 then
         return camera.ViewportSize.X
     end
 
-    return NotificationSizes.Width or 320
+    return NotificationSizes.Width or 336
 end
 
 local function ResolveNotificationWidth(): number
-    local maxWidth = NotificationSizes.Width or 320
+    local maxWidth = NotificationSizes.Width or 336
     local minWidth = NotificationSizes.MinWidth or 260
     local safeMargin = NotificationSizes.SafeMargin or 16
     local availableWidth = GetViewportWidth() - safeMargin * 2
@@ -254,7 +259,7 @@ local function ApplyFade(notif: Frame, age: number, instant: boolean?)
     end
 
     local isFaded = age >= (FAN_MAX - 1)
-    local targetBg = isFaded and 1 or 0.05
+    local targetBg = if isFaded then 1 else 0.02
 
     local function apply(inst, props)
         if not inst or not inst.Parent then
@@ -273,20 +278,20 @@ local function ApplyFade(notif: Frame, age: number, instant: boolean?)
 
     for _, desc in ipairs(notif:GetDescendants()) do
         if desc:IsA("TextLabel") then
-            apply(desc, { TextTransparency = isFaded and 1 or 0 })
+            apply(desc, { TextTransparency = if isFaded then 1 else 0 })
         elseif desc:IsA("ImageLabel") then
-            apply(desc, { ImageTransparency = isFaded and 1 or 0 })
-        elseif
-            desc:IsA("Frame")
-            and (desc.Name == "Separator" or desc.Name == "Timer" or desc.Name == "Fill")
-        then
-            apply(desc, { BackgroundTransparency = isFaded and 1 or 0 })
+            apply(desc, { ImageTransparency = if isFaded then 1 else 0 })
+        elseif desc:IsA("Frame") then
+            if desc.Name == "IconColumn" or desc.Name == "CountdownBadge" then
+                apply(desc, { BackgroundTransparency = if isFaded then 1 else 0.04 })
+            elseif desc.Name == "VerticalSeparator" then
+                apply(desc, { BackgroundTransparency = if isFaded then 1 else 0.35 })
+            elseif desc.Name == "SurfaceBacklight" then
+                desc.Visible = not isFaded
+            end
+        elseif desc:IsA("UIStroke") then
+            apply(desc, { Transparency = if isFaded then 1 else 0.15 })
         end
-    end
-
-    local stroke = notif:FindFirstChildOfClass("UIStroke")
-    if stroke then
-        apply(stroke, { Transparency = isFaded and 1 or 0 })
     end
 end
 
@@ -295,7 +300,23 @@ local function ApplyNotificationZIndex(notifFrame: Frame, baseZIndex: number)
 
     for _, descendant in ipairs(notifFrame:GetDescendants()) do
         if descendant:IsA("GuiObject") then
-            descendant.ZIndex = baseZIndex + 1
+            local offset = 1
+            if
+                descendant.Name == "BellIcon"
+                or descendant.Name == "CountdownLabel"
+                or descendant.Name == "ContentTitle"
+                or descendant.Name == "ContentText"
+            then
+                offset = 3
+            elseif
+                descendant.Name == "IconColumn"
+                or descendant.Name == "CountdownBadge"
+                or descendant.Name == "TextColumn"
+                or descendant.Name == "VerticalSeparator"
+            then
+                offset = 2
+            end
+            descendant.ZIndex = baseZIndex + offset
         end
     end
 end
@@ -346,7 +367,7 @@ function UpdateGrouping(container: Frame, instant: boolean?)
             }, "Normal", Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
         end
 
-        ApplyNotificationZIndex(notifFrame, 100 - age)
+        ApplyNotificationZIndex(notifFrame, 100 - age * 5)
 
         ApplyFade(notifFrame, age, instant)
     end
@@ -427,18 +448,51 @@ end
 -- ── Card Builders ────────────────────────────────────────────
 
 local function BuildCard(notification: Frame): (UIStroke, UIScale)
-    Create.Corner(notification, Sizes.Corner.Medium)
+    local cornerRadius = Sizes.Corner.Window or 14
+    Create.Corner(notification, cornerRadius)
 
     local stroke =
-        Create.Stroke(notification, Colors.Border, 0, NotificationSizes.StrokeThickness or 1, {
+        Create.Stroke(notification, Colors.Border, 0.15, NotificationSizes.StrokeThickness or 1, {
             BorderStrokePosition = Enum.BorderStrokePosition.Inner,
             LineJoinMode = Enum.LineJoinMode.Round,
         })
+    Create.Gradient(stroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+        Rotation = 90,
+    })
     Create.Shadow(notification, {
-        Transparency = 0.38,
-        BlurRadius = 14,
+        Transparency = 0.35,
+        BlurRadius = 16,
         Offset = UDim2.fromOffset(0, 6),
         ShowBehindParent = false,
+    })
+
+    local backdrop = Create.Instance("Frame", {
+        Name = "Backdrop",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ClipsDescendants = true,
+        Parent = notification,
+    })
+    Create.Corner(backdrop, cornerRadius)
+
+    local backlight = Create.Instance("Frame", {
+        Name = "SurfaceBacklight",
+        BackgroundColor3 = Colors.Accent or Color3.new(1, 1, 1),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        Parent = backdrop,
+    })
+    Create.Corner(backlight, cornerRadius)
+    Create.Gradient(backlight, {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.93),
+            NumberSequenceKeypoint.new(0.45, 0.98),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+        Rotation = -90,
     })
 
     local scale = Create.Instance("UIScale", {
@@ -456,34 +510,48 @@ local function BuildCard(notification: Frame): (UIStroke, UIScale)
     return stroke, scale
 end
 
-local function BuildHorizontalLayout(notification: Frame): (ImageLabel, TextLabel, UIListLayout)
+local function BuildHorizontalLayout(
+    notification: Frame,
+    iconValue: (string | number)?
+): (ImageLabel, TextLabel, UIListLayout)
     local iconColumn = Create.Instance("Frame", {
         Name = "IconColumn",
-        BackgroundTransparency = 1,
-        Position = UDim2.new(0, CARD_PADDING_X, 0, 0),
-        Size = UDim2.new(0, ICON_COLUMN_WIDTH, 1, 0),
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, CARD_PADDING_X, 0.5, 0),
+        Size = UDim2.fromOffset(ICON_BOX_SIZE, ICON_BOX_SIZE),
         Parent = notification,
+    })
+    Create.Corner(iconColumn, Sizes.Corner.Medium or 8)
+    Create.Stroke(iconColumn, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
     })
 
     local bellIcon = Create.Instance("ImageLabel", {
         Name = "BellIcon",
+        ImageColor3 = Colors.Text,
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.new(0, BELL_ICON_SIZE, 0, BELL_ICON_SIZE),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(BELL_ICON_SIZE, BELL_ICON_SIZE),
+        ScaleType = Enum.ScaleType.Fit,
         Parent = iconColumn,
     })
-    Create.ApplyIcon(bellIcon, NotificationIcons.Default or "rbxassetid://10709775704")
+    Create.ApplyIcon(bellIcon, iconValue or NotificationIcons.Default or "rbxassetid://10709775704")
     Create.Instance("UIAspectRatioConstraint", { Parent = bellIcon })
 
-    local separatorX = CARD_PADDING_X + ICON_COLUMN_WIDTH + SEPARATOR_SPACING
+    local separatorX = CARD_PADDING_X + ICON_BOX_SIZE + SEPARATOR_SPACING
     Create.Instance("Frame", {
         Name = "VerticalSeparator",
         BackgroundColor3 = Colors.Border,
+        BackgroundTransparency = 0.35,
         BorderSizePixel = 0,
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, separatorX, 0.5, 0),
-        Size = UDim2.new(0, SEPARATOR_WIDTH, 0, SEPARATOR_HEIGHT),
+        Size = UDim2.new(0, SEPARATOR_WIDTH, 1, -26),
         Parent = notification,
     })
 
@@ -501,18 +569,35 @@ local function BuildHorizontalLayout(notification: Frame): (ImageLabel, TextLabe
     local textLayout = Create.ListLayout(textColumn, TEXT_SPACING)
     textLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
+    local countdownBadge = Create.Instance("Frame", {
+        Name = "CountdownBadge",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -COUNTDOWN_RIGHT, 0, COUNTDOWN_TOP),
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(COUNTDOWN_MIN_WIDTH, COUNTDOWN_HEIGHT),
+        Parent = notification,
+    })
+    Create.Corner(countdownBadge, Sizes.Corner.Full or 100)
+    Create.Stroke(countdownBadge, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Padding(countdownBadge, 0, 0, 8, 8)
+
     local countdownLabel = Create.Instance("TextLabel", {
         Name = "CountdownLabel",
         FontFace = Fonts.Medium,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Colors.TextDark,
         Text = "",
-        TextXAlignment = Enum.TextXAlignment.Right,
+        TextXAlignment = Enum.TextXAlignment.Center,
         BackgroundTransparency = 1,
-        TextSize = 12,
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -COUNTDOWN_RIGHT, 0, COUNTDOWN_TOP),
-        Size = UDim2.new(0, COUNTDOWN_WIDTH, 0, 16),
-        Parent = notification,
+        TextSize = 10,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.new(0, 0, 1, 0),
+        Parent = countdownBadge,
     })
 
     return bellIcon, countdownLabel, textLayout
@@ -525,9 +610,10 @@ local function BuildTitle(parent: Frame, title: string)
         TextColor3 = Colors.Text,
         Text = title,
         TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Bottom,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Section,
+        TextSize = 13,
         Size = UDim2.new(1, 0, 0, TITLE_HEIGHT),
         LayoutOrder = 1,
         Parent = parent,
@@ -542,12 +628,12 @@ local function BuildDescription(parent: Frame, description: string)
     Create.Instance("TextLabel", {
         Name = "ContentText",
         FontFace = Fonts.Light,
-        TextColor3 = Color3.fromRGB(153, 153, 153),
+        TextColor3 = Colors.TextDark,
         Text = description,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextWrapped = true,
         BackgroundTransparency = 1,
-        TextSize = Fonts.Size.Small,
+        TextSize = 11,
         Size = UDim2.new(1, 0, 0, DESCRIPTION_MIN_HEIGHT),
         AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = 2,
@@ -651,16 +737,17 @@ function Notification.Show(
     local notification = Create.Instance("Frame", {
         Name = NotificationDefaults.InstanceName or "Notification",
         BackgroundColor3 = Colors.Background,
-        BackgroundTransparency = 0.05,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
         AnchorPoint = Vector2.new(0, 1),
         Size = UDim2.new(1, 0, 0, 0),
-        ClipsDescendants = true,
+        ClipsDescendants = false,
         Position = UDim2.new(1, FAN_ENTRY_OFFSET_X, 1, 0),
         Parent = container,
     })
 
     local _, scale = BuildCard(notification)
-    local bellIcon, countdownLabel, textLayout = BuildHorizontalLayout(notification)
+    local bellIcon, countdownLabel, textLayout = BuildHorizontalLayout(notification, config.Icon)
     local textColumn = textLayout.Parent :: Frame
     BuildTitle(textColumn, title)
     BuildDescription(textColumn, description)
@@ -706,6 +793,38 @@ function Notification.Show(
     end)
 
     return notification
+end
+
+if type(Colors.OnThemeChanged) == "function" then
+    Colors:OnThemeChanged(function()
+        for _, list in pairs(ActiveNotifications) do
+            for _, notif in ipairs(list) do
+                if notif and notif.Parent then
+                    notif.BackgroundColor3 = Colors.Background
+                    for _, desc in ipairs(notif:GetDescendants()) do
+                        if desc.Name == "SurfaceBacklight" and desc:IsA("Frame") then
+                            desc.BackgroundColor3 = Colors.Accent or Colors.Text
+                        elseif desc.Name == "BellIcon" and desc:IsA("ImageLabel") then
+                            desc.ImageColor3 = Colors.Text
+                        elseif desc.Name == "CountdownBadge" and desc:IsA("Frame") then
+                            desc.BackgroundColor3 = Colors.Secondary
+                        elseif
+                            (desc.Name == "CountdownLabel" or desc.Name == "ContentText")
+                            and desc:IsA("TextLabel")
+                        then
+                            desc.TextColor3 = Colors.TextDark
+                        elseif desc.Name == "ContentTitle" and desc:IsA("TextLabel") then
+                            desc.TextColor3 = Colors.Text
+                        elseif desc.Name == "VerticalSeparator" and desc:IsA("Frame") then
+                            desc.BackgroundColor3 = Colors.Border
+                        elseif desc:IsA("UIStroke") then
+                            desc.Color = Colors.Border
+                        end
+                    end
+                end
+            end
+        end
+    end)
 end
 
 return Notification
