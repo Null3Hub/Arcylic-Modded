@@ -104,6 +104,17 @@ function ColorPicker.new(parent: Instance, config, window)
         UDim2.new(1, -142, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
+    local fitCpTitle = Create.FitLabelText(titleLabel, 14, 10)
+    if fitCpTitle then
+        table.insert(self._connections, fitCpTitle)
+    end
+    if descLabel then
+        local fitCpDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitCpDesc then
+            table.insert(self._connections, fitCpDesc)
+        end
+    end
+
     local hexBadge = Create.Instance("Frame", {
         Name = "HexPill",
         BackgroundColor3 = Colors.Canvas or Colors.Background,
@@ -186,7 +197,12 @@ function ColorPicker.new(parent: Instance, config, window)
     end
 
     local function syncHexBadgeWidth()
-        local showHex = self._frame.AbsoluteSize.X >= 235
+        local absW = self._frame.AbsoluteSize.X
+        if absW <= 0 then
+            return
+        end
+        local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+        local showHex = logicalW >= 235
         hexBadge.Visible = showHex
         local rightPad = if showHex then 142 else 76
         titleLabel.Size = UDim2.new(1, -rightPad, 0, titleLabel.Size.Y.Offset)

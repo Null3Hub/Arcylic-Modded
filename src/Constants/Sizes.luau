@@ -84,6 +84,18 @@ local Sizes = {
         RightOffset = 46,
         VerticalOffset = 10,
         LabelRightPadding = 64,
+        CompactWidth = 32,
+        CompactHeight = 18,
+        CompactCircle = 12,
+        CompactRightOffset = 40,
+        CompactLabelRightPadding = 50,
+    },
+
+    -- Checkbox dimensions
+    Checkbox = {
+        Size = 18,
+        RightOffset = 28,
+        LabelRightPadding = 40,
     },
 
     -- Button dimensions
@@ -159,7 +171,7 @@ local Sizes = {
 
     Section = {
         FrameRightPadding = 0,
-        HeaderHeight = 18,
+        HeaderHeight = 0,
         LayoutPadding = 6,
         LabelLeft = 4,
         LabelRightPadding = 8,

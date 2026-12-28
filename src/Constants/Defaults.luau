@@ -143,6 +143,10 @@ local Defaults = {
             Title = "Paragraph",
             Content = "Description text here.",
         },
+        Checkbox = {
+            Name = "Checkbox",
+            Checked = false,
+        },
         Image = {
             AspectRatio = "16:9",
         },

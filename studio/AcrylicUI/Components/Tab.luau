@@ -10,6 +10,7 @@ local BaseComponent = require(script.Parent.Parent.Core.BaseComponent)
 
 local Button = require(script.Parent.Button)
 local Toggle = require(script.Parent.Toggle)
+local Checkbox = require(script.Parent.Checkbox)
 local Slider = require(script.Parent.Slider)
 local Dropdown = require(script.Parent.Dropdown)
 local TextBox = require(script.Parent.TextBox)
@@ -741,6 +742,10 @@ function Tab:CreateSubTab(name: string)
         return addSubEl(Toggle.new(subBody, config, ownerTab._window))
     end
 
+    subTab.Checkbox = function(_self, config)
+        return addSubEl(Checkbox.new(subBody, config, ownerTab._window))
+    end
+
     subTab.Slider = function(_self, config)
         return addSubEl(Slider.new(subBody, config, ownerTab._window))
     end
@@ -849,6 +854,10 @@ end
 
 function Tab:Toggle(config)
     return self:_AddElement(Toggle.new(self._content, config, self._window))
+end
+
+function Tab:Checkbox(config)
+    return self:_AddElement(Checkbox.new(self._content, config, self._window))
 end
 
 function Tab:Slider(config)

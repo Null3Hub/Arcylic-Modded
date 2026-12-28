@@ -646,6 +646,11 @@ local function attachContainerElementFactories(target, container: Instance, wind
         return addEl(Toggle.new(container, config, window))
     end
 
+    target.Checkbox = function(_self, config)
+        local Checkbox = require(script.Parent.Checkbox)
+        return addEl(Checkbox.new(container, config, window))
+    end
+
     target.Slider = function(_self, config)
         local Slider = require(script.Parent.Slider)
         return addEl(Slider.new(container, config, window))
@@ -874,6 +879,7 @@ function Bento.Row(parent: Instance, window, configOrWeights)
         "Paragraph",
         "Button",
         "Toggle",
+        "Checkbox",
         "Slider",
         "Dropdown",
         "Keybind",

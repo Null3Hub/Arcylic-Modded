@@ -79,6 +79,17 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         )
     )
 
+    local fitTbLabel = Create.FitLabelText(self._label, 14, 10)
+    if fitTbLabel then
+        table.insert(self._connections, fitTbLabel)
+    end
+    if descLabel then
+        local fitTbDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitTbDesc then
+            table.insert(self._connections, fitTbDesc)
+        end
+    end
+
     self._icon = Create.Instance("ImageLabel", {
         Name = "Icon",
         BackgroundTransparency = 1,

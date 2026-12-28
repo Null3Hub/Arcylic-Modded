@@ -11,12 +11,14 @@
 
 local Create = require(script.Parent.Parent.Utils.Create)
 local Services = require(script.Parent.Parent.Utils.Services)
+local Tween = require(script.Parent.Parent.Utils.Tween)
 local RandomString = require(script.Parent.Parent.Utils.RandomString)
 local SmartAlign = require(script.Parent.Parent.Utils.SmartAlign)
 local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
 local Fonts = require(script.Parent.Parent.Constants.Fonts)
 local Defaults = require(script.Parent.Parent.Constants.Defaults)
+local Checkbox = require(script.Parent.Checkbox)
 local Icons = require(script.Parent.Parent.Constants.Icons)
 local Layers = require(script.Parent.Parent.Constants.Layers)
 
@@ -285,7 +287,9 @@ function DynamicIsland.new(config: DynamicIslandConfig?)
 
     self._sticky = config.Sticky == true
     self._expanded = false
+    self._drawerMode = "Status"
     self._hovered = false
+    self._controlsHovered = false
     self._dragging = false
     self._indicatorState = config.IndicatorState or "Idle"
     self._sessionId = 0
@@ -412,8 +416,10 @@ function DynamicIsland:_ComputeViewportScale(): number
     if viewport.X >= 960 and viewport.Y >= 600 then
         return 1
     end
-    -- Keep clear of Roblox top-left Menu/Chat controls (~180px) and right screen edge
-    local maxVisualW = math.max(180, viewport.X - 240)
+    -- Below 580px (portrait phones / narrow panes), island sits just under CoreGui topbar so full width is available
+    local maxVisualW = if viewport.X < 580
+        then math.max(200, viewport.X - 24)
+        else math.max(180, viewport.X - 240)
     local scaleW = maxVisualW / math.max(1, self._baseWidth)
     local scaleH = (viewport.Y - 40) / 560
     return math.clamp(math.min(1, scaleW, scaleH), 0.48, 0.84)
@@ -476,12 +482,13 @@ function DynamicIsland:_GetDefaultPosition(width: number): (number, number)
     local viewport = self:_GetViewportSize()
     local renderedW, _ = self:_GetRenderedSize(width, self._compactHeight)
     local isCompact = viewport.X < 960 or viewport.Y < 600
+    local isNarrowPortrait = viewport.X < 580
     local x = math.round((viewport.X - renderedW) * 0.5)
-    if isCompact then
+    if isCompact and not isNarrowPortrait then
         local safeLeft = math.min(184, math.max(8, viewport.X - renderedW - 12))
         x = math.max(x, safeLeft)
     end
-    local y = if isCompact then 8 else (IslandSizes.TopOffset or 12)
+    local y = if isNarrowPortrait then 64 elseif isCompact then 8 else (IslandSizes.TopOffset or 12)
     return self:_ClampFreePosition(x, y, width, self._compactHeight)
 end
 
@@ -665,13 +672,13 @@ function DynamicIsland:_BuildGui()
     })
     Create.Padding(self._topBar, 0, 0, IslandSizes.PaddingX or 12, IslandSizes.PaddingX or 12)
 
-    local rightWidth = if self._showTime then 58 else 0
+    local initialRightW = if self._showTime then 88 else 34
     self._leftRow = Create.Instance("Frame", {
         Name = "LeftRow",
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.new(1, -rightWidth, 0, 32),
+        Size = UDim2.new(1, -initialRightW, 0, 32),
         ClipsDescendants = true,
         ZIndex = baseZ + 1,
         Parent = self._topBar,
@@ -803,19 +810,17 @@ function DynamicIsland:_BuildGui()
         self:_CreateChip("PingChip", initialPingText, 2, false, nil, self._showPing)
     self._playtimeChip, self._playtimeChipStroke, self._playtimeLabel =
         self:_CreateChip("PlaytimeChip", initialPlaytimeText, 3, false, nil, self._showPlaytime)
-    self._execChip, self._execChipStroke, self._execLabel =
-        self:_CreateChip("ExecutorChip", self._executorName, 4, false, 96, self._showExecutor)
 
-    -- Right divider + local clock
+    -- Right cluster: hairline divider + IRL clock (left of button) + HUD controls button (far right)
     self._rightGroup = Create.Instance("Frame", {
         Name = "RightGroup",
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.fromScale(1, 0.5),
         AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 22),
-        Visible = self._showTime,
-        ZIndex = baseZ + 2,
+        Size = UDim2.fromOffset(0, 26),
+        Visible = true,
+        ZIndex = baseZ + 7,
         Parent = self._topBar,
     })
     local rightLayout = Create.ListLayout(
@@ -832,8 +837,9 @@ function DynamicIsland:_BuildGui()
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(1, 14),
+        Visible = self._showTime,
         LayoutOrder = 1,
-        ZIndex = baseZ + 2,
+        ZIndex = baseZ + 7,
         Parent = self._rightGroup,
     })
 
@@ -847,10 +853,53 @@ function DynamicIsland:_BuildGui()
         BackgroundTransparency = 1,
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.fromOffset(0, 20),
+        Visible = self._showTime,
         LayoutOrder = 2,
-        ZIndex = baseZ + 2,
+        ZIndex = baseZ + 7,
         Parent = self._rightGroup,
     })
+
+    self._controlsBtn = Create.Instance("TextButton", {
+        Name = "HudControlsButton",
+        Text = "",
+        AutoButtonColor = false,
+        Active = true,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(24, 24),
+        LayoutOrder = 3,
+        ZIndex = baseZ + 8,
+        Parent = self._rightGroup,
+    })
+
+    self._controlsIcon = Create.Instance("ImageLabel", {
+        Name = "GearIcon",
+        BackgroundTransparency = 1,
+        ImageColor3 = Colors.TextDark,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(14, 14),
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = baseZ + 9,
+        Parent = self._controlsBtn,
+    })
+    Create.ApplyIcon(self._controlsIcon, nil, WindowIcons.Settings or "rbxassetid://11293977610")
+
+    local function syncLeftRowRightMargin()
+        if not self._leftRow or not self._rightGroup then
+            return
+        end
+        local scale = math.max(0.1, self._baseScale or 1)
+        local rightW = math.round(self._rightGroup.AbsoluteSize.X / scale)
+        if rightW > 0 then
+            self._leftRow.Size = UDim2.new(1, -(rightW + 10), 0, 32)
+        end
+    end
+    table.insert(
+        self._connections,
+        self._rightGroup:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncLeftRowRightMargin)
+    )
+    task.defer(syncLeftRowRightMargin)
 
     -- TopBar interactive surface (hover feedback, drag, + click to toggle last/collapse status)
     self._topButton = Create.Instance("TextButton", {
@@ -864,7 +913,7 @@ function DynamicIsland:_BuildGui()
         Parent = self._topBar,
     })
 
-    -- Phase 02 & 03: Downward status/info drawer (clipped cleanly; no toggles, no side edit/trash strips)
+    -- Phase 02 & 03: Downward expanding drawer supporting Status telemetry & HUD Controls modes
     self._drawerClip = Create.Instance("Frame", {
         Name = "DrawerClip",
         BackgroundTransparency = 1,
@@ -905,13 +954,25 @@ function DynamicIsland:_BuildGui()
     )
     self._drawerLayout = Create.ListLayout(self._drawerContent, 6, Enum.SortOrder.LayoutOrder)
 
+    self._statusPanel = Create.Instance("Frame", {
+        Name = "StatusPanel",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 1,
+        Visible = true,
+        ZIndex = baseZ + 2,
+        Parent = self._drawerContent,
+    })
+    Create.ListLayout(self._statusPanel, 6, Enum.SortOrder.LayoutOrder)
+
     local drawerHeader = Create.Instance("Frame", {
         Name = "DrawerHeader",
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 20),
         LayoutOrder = 1,
         ZIndex = baseZ + 2,
-        Parent = self._drawerContent,
+        Parent = self._statusPanel,
     })
 
     self._drawerTitle = Create.Instance("TextLabel", {
@@ -1007,7 +1068,7 @@ function DynamicIsland:_BuildGui()
         AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = 2,
         ZIndex = baseZ + 2,
-        Parent = self._drawerContent,
+        Parent = self._statusPanel,
     })
 
     self._metricsGlyph = Create.Instance("Frame", {
@@ -1051,6 +1112,215 @@ function DynamicIsland:_BuildGui()
         Parent = metricsRow,
     })
 
+    -- Interactive HUD Quick Controls panel (toggled by the top-right gear button)
+    self._controlsPanel = Create.Instance("Frame", {
+        Name = "HudControlsPanel",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        Visible = false,
+        ZIndex = baseZ + 2,
+        Parent = self._drawerContent,
+    })
+    Create.ListLayout(self._controlsPanel, 8, Enum.SortOrder.LayoutOrder)
+
+    local controlsHeader = Create.Instance("Frame", {
+        Name = "ControlsHeader",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 20),
+        LayoutOrder = 1,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+
+    self._controlsHeaderTitle = Create.Instance("TextLabel", {
+        Name = "ControlsTitle",
+        FontFace = Fonts.Bold,
+        Text = "EXTERNAL HUD CONTROLS",
+        TextColor3 = Colors.Text,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = baseZ + 3,
+        Parent = controlsHeader,
+    })
+
+    local controlsRow1 = Create.Instance("Frame", {
+        Name = "CheckboxesRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, Sizes.Button.Height or 40),
+        LayoutOrder = 2,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+
+    local leftSlot = Create.Instance("Frame", {
+        Name = "LeftSlot",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        ZIndex = baseZ + 3,
+        Parent = controlsRow1,
+    })
+    local rightSlot = Create.Instance("Frame", {
+        Name = "RightSlot",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.fromScale(1, 0),
+        Size = UDim2.new(0.5, -4, 1, 0),
+        ZIndex = baseZ + 3,
+        Parent = controlsRow1,
+    })
+
+    local function resolveTracker()
+        local win = self._window or self._dockedWindow
+        if win and type(win.GetTrackerCard) == "function" then
+            return win:GetTrackerCard()
+        end
+        return nil
+    end
+
+    self._trackerCheck = Checkbox.new(leftSlot, {
+        Name = "External Tracker",
+        Default = true,
+        Callback = function(checked)
+            local tracker = resolveTracker()
+            if tracker and type(tracker.SetVisible) == "function" then
+                tracker:SetVisible(checked)
+            end
+            self:_SyncControlsState()
+        end,
+    }, self._window)
+
+    self._dockIslandCheck = Checkbox.new(rightSlot, {
+        Name = "Dock Island",
+        Default = false,
+        Callback = function(checked)
+            local win = self._window or self._dockedWindow
+            if checked then
+                if win then
+                    self:DockTo(win, "Top")
+                end
+            else
+                self:ReturnToTopCenter(true)
+            end
+        end,
+    }, self._window)
+
+    local controlsRow2 = Create.Instance("Frame", {
+        Name = "VisibilityRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, Sizes.Button.Height or 40),
+        LayoutOrder = 3,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+
+    self._islandVisibleCheck = Checkbox.new(controlsRow2, {
+        Name = "Show Island",
+        Default = true,
+        Callback = function(checked)
+            if not checked and self._expanded then
+                self:Collapse()
+            end
+            self:SetVisible(checked)
+        end,
+    }, self._window)
+
+    -- ScreenGui uses ZIndexBehavior.Global, so elevate child components above DynamicIsland's ZIndex
+    local function elevateTreeZIndex(rootObj: Instance?, offset: number)
+        if not rootObj then
+            return
+        end
+        if rootObj:IsA("GuiObject") then
+            rootObj.ZIndex += offset
+        end
+        for _, desc in ipairs(rootObj:GetDescendants()) do
+            if desc:IsA("GuiObject") then
+                desc.ZIndex += offset
+            end
+        end
+    end
+    elevateTreeZIndex(self._trackerCheck and self._trackerCheck._frame, baseZ + 3)
+    elevateTreeZIndex(self._dockIslandCheck and self._dockIslandCheck._frame, baseZ + 3)
+    elevateTreeZIndex(self._islandVisibleCheck and self._islandVisibleCheck._frame, baseZ + 3)
+
+    local dockRow = Create.Instance("Frame", {
+        Name = "TrackerDockRow",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.22,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 34),
+        LayoutOrder = 4,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+    Create.Corner(dockRow, Sizes.Corner.Medium or 8)
+    self._dockRow = dockRow
+    self._dockRowStroke = Create.Stroke(dockRow, Colors.Border, 0.25, 1)
+    self._dockRowLock = {}
+    Create.Blockable(self._dockRowLock, dockRow)
+    if self._dockRowLock._blocker then
+        self._dockRowLock._blocker.ZIndex = baseZ + 10
+    end
+    if self._dockRowLock._blockerLabel then
+        self._dockRowLock._blockerLabel.ZIndex = baseZ + 11
+    end
+
+    self._dockRowLabel = Create.Instance("TextLabel", {
+        Name = "Label",
+        FontFace = Fonts.Regular,
+        Text = "Tracker Dock",
+        TextColor3 = Colors.Text,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -158, 1, 0),
+        ZIndex = baseZ + 4,
+        Parent = dockRow,
+    })
+
+    local dockPills = Create.Instance("Frame", {
+        Name = "DockOptions",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -6, 0.5, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 24),
+        ZIndex = baseZ + 4,
+        Parent = dockRow,
+    })
+    local dockPillsLayout =
+        Create.ListLayout(dockPills, 4, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
+    dockPillsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    self._dockButtons = {}
+    for i, mode in ipairs({ "Left", "Right", "Float" }) do
+        local pill = Create.Instance("TextButton", {
+            Name = "Dock_" .. mode,
+            FontFace = Fonts.Medium,
+            Text = mode,
+            TextColor3 = Colors.TextDark,
+            TextSize = 11,
+            AutoButtonColor = false,
+            Active = true,
+            BackgroundColor3 = Colors.Canvas or Colors.Background,
+            BackgroundTransparency = 0.08,
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(44, 22),
+            LayoutOrder = i,
+            ZIndex = baseZ + 5,
+            Parent = dockPills,
+        })
+        Create.Corner(pill, Sizes.Corner.Small or 6)
+        local pStroke = Create.Stroke(pill, Colors.Border, 0.25, 1)
+        self._dockButtons[mode] = { Button = pill, Stroke = pStroke }
+    end
+
+    self:_BindControlsEvents()
+
     -- Responsive viewport scaling & clamping
     local function handleViewportChange()
         if self._destroyed or not self._island or not self._island.Parent then
@@ -1091,6 +1361,216 @@ function DynamicIsland:_BuildGui()
             self._connections,
             self._parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(handleViewportChange)
         )
+    end
+end
+
+function DynamicIsland:_SyncControlsState()
+    local win = self._window or self._dockedWindow
+    local tracker = if win and type(win.GetTrackerCard) == "function"
+        then win:GetTrackerCard()
+        else nil
+
+    local isTrackerVisible = if tracker and type(tracker.GetVisible) == "function"
+        then tracker:GetVisible()
+        else false
+
+    if self._trackerCheck then
+        self._trackerCheck:SetValue(isTrackerVisible, true)
+    end
+
+    if self._dockIslandCheck then
+        self._dockIslandCheck:SetValue(self._dockedEdge == "Top", true)
+    end
+
+    if self._islandVisibleCheck then
+        self._islandVisibleCheck:SetValue(self:GetVisible(), true)
+    end
+
+    local dockMode = "Float"
+    if tracker and type(tracker.GetDockedEdge) == "function" then
+        dockMode = tracker:GetDockedEdge() or "Float"
+    end
+
+    if self._dockRowLock then
+        if isTrackerVisible then
+            self._dockRowLock:Unblock()
+        else
+            self._dockRowLock:Block("Activate the tracker card option")
+        end
+    end
+
+    if self._dockRow then
+        self._dockRow.BackgroundTransparency = if isTrackerVisible then 0.22 else 0.5
+    end
+    if self._dockRowLabel then
+        self._dockRowLabel.TextColor3 = if isTrackerVisible then Colors.Text else Colors.TextDark
+        self._dockRowLabel.TextTransparency = if isTrackerVisible then 0 else 0.45
+    end
+
+    if self._dockButtons then
+        for mode, entry in pairs(self._dockButtons) do
+            local active = isTrackerVisible and (mode == dockMode)
+            entry.Button.Active = isTrackerVisible
+            entry.Button.TextColor3 = if active then Colors.Text else Colors.TextDark
+            entry.Button.TextTransparency = if isTrackerVisible then 0 else 0.55
+            entry.Button.BackgroundColor3 = if active
+                then (Colors.AccentSurface or Colors.Secondary)
+                else (Colors.Canvas or Colors.Background)
+            entry.Stroke.Color = if active
+                then (Colors.AccentBorder or Colors.Accent)
+                else Colors.Border
+            entry.Stroke.Transparency = if isTrackerVisible then 0.25 else 0.65
+        end
+    end
+end
+
+function DynamicIsland:_BindControlsEvents()
+    local function resolveTracker()
+        local win = self._window or self._dockedWindow
+        if win and type(win.GetTrackerCard) == "function" then
+            return win:GetTrackerCard()
+        end
+        return nil
+    end
+
+    table.insert(
+        self._connections,
+        self._controlsBtn.MouseEnter:Connect(function()
+            self._controlsHovered = true
+            Tween.Create(self._controlsIcon, { ImageColor3 = Colors.Text }, "Fast")
+            if self._controlsBtnStroke then
+                Tween.Create(
+                    self._controlsBtnStroke,
+                    { Color = Colors.AccentBorder or Colors.Border },
+                    "Fast"
+                )
+            end
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        self._controlsBtn.MouseLeave:Connect(function()
+            self._controlsHovered = false
+            local isOpen = self._expanded and self._drawerMode == "Controls"
+            Tween.Create(
+                self._controlsIcon,
+                { ImageColor3 = if isOpen then Colors.Accent else Colors.TextDark },
+                "Fast"
+            )
+            if self._controlsBtnStroke then
+                Tween.Create(self._controlsBtnStroke, {
+                    Color = if isOpen
+                        then (Colors.AccentBorder or Colors.Border)
+                        else Colors.Border,
+                }, "Fast")
+            end
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        self._controlsBtn.MouseButton1Click:Connect(function()
+            self:ToggleControls()
+        end)
+    )
+
+    if self._dockButtons then
+        for mode, entry in pairs(self._dockButtons) do
+            table.insert(
+                self._connections,
+                entry.Button.MouseButton1Click:Connect(function()
+                    local win = self._window or self._dockedWindow
+                    local tracker = resolveTracker()
+                    if
+                        not tracker
+                        or (type(tracker.GetVisible) == "function" and not tracker:GetVisible())
+                    then
+                        return
+                    end
+                    if mode == "Left" then
+                        tracker:DockTo(win, "Left")
+                    elseif mode == "Right" then
+                        tracker:DockTo(win, "Right")
+                    else
+                        tracker:Undock()
+                    end
+                    self:_SyncControlsState()
+                end)
+            )
+        end
+    end
+end
+
+function DynamicIsland:ShowControls()
+    if self._destroyed or not self._island or not self._island.Parent then
+        return
+    end
+
+    self._sessionId += 1
+    local sessionId = self._sessionId
+    if self._countdownThread then
+        pcall(task.cancel, self._countdownThread)
+        self._countdownThread = nil
+    end
+
+    self._drawerMode = "Controls"
+    if self._statusPanel then
+        self._statusPanel.Visible = false
+    end
+    if self._controlsPanel then
+        self._controlsPanel.Visible = true
+    end
+    self:_SyncControlsState()
+
+    if not self._expanded and self._drawerContent then
+        self._drawerContent.Position = UDim2.fromOffset(0, -10)
+    end
+    self._drawerClip.Visible = true
+    self._expanded = true
+    self:SetIndicatorState("Active")
+    if self._controlsIcon then
+        Tween.Create(self._controlsIcon, { ImageColor3 = Colors.Accent }, "Fast")
+    end
+    if self._controlsBtnStroke then
+        Tween.Create(
+            self._controlsBtnStroke,
+            { Color = Colors.AccentBorder or Colors.Border },
+            "Fast"
+        )
+    end
+
+    task.defer(function()
+        if
+            self._destroyed
+            or self._sessionId ~= sessionId
+            or not self._island
+            or not self._island.Parent
+        then
+            return
+        end
+
+        local drawerHeight = self:_MeasureDrawerHeight()
+        local targetWidth = self:_ResolveWidth()
+        local animDuration = self._animationDuration
+        local expandInfo =
+            TweenInfo.new(animDuration, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+
+        self:_TrackTween(
+            self._island,
+            expandInfo,
+            { Size = UDim2.fromOffset(targetWidth, self._compactHeight + drawerHeight) }
+        )
+        self:_TrackTween(self._drawerClip, expandInfo, { Size = UDim2.new(1, 0, 0, drawerHeight) })
+        self:_SetDrawerVisualState(1, math.min(animDuration, 0.24))
+    end)
+end
+
+function DynamicIsland:ToggleControls()
+    if self._expanded and self._drawerMode == "Controls" then
+        self:Collapse()
+    else
+        self:ShowControls()
     end
 end
 
@@ -1616,10 +2096,6 @@ function DynamicIsland:ApplyTheme()
     self._playtimeChipStroke.Color = Colors.Border
     self._playtimeLabel.TextColor3 = Colors.TextDark
 
-    self._execChip.BackgroundColor3 = Colors.Secondary
-    self._execChipStroke.Color = Colors.Border
-    self._execLabel.TextColor3 = Colors.TextDark
-
     self._drawerTitle.TextColor3 = Colors.Text
     self._drawerDetails.TextColor3 = Colors.TextDark
     self._countdownBadge.BackgroundColor3 = Colors.Secondary
@@ -1629,6 +2105,39 @@ function DynamicIsland:ApplyTheme()
     self._countdownRingDot.BackgroundColor3 = Colors.Accent
     self._metricsGlyphStroke.Color = Colors.TextDark
     self._metricsGlyphDot.BackgroundColor3 = Colors.Accent
+
+    if self._controlsBtn then
+        local isOpen = self._expanded and self._drawerMode == "Controls"
+        if self._controlsIcon then
+            self._controlsIcon.ImageColor3 = if isOpen
+                then Colors.Accent
+                elseif self._controlsHovered then Colors.Text
+                else Colors.TextDark
+        end
+    end
+    if self._controlsHeaderTitle then
+        self._controlsHeaderTitle.TextColor3 = Colors.Text
+    end
+    if self._dockRow then
+        self._dockRow.BackgroundColor3 = Colors.Secondary
+        if self._dockRowStroke then
+            self._dockRowStroke.Color = Colors.Border
+        end
+        if self._dockRowLabel then
+            self._dockRowLabel.TextColor3 = Colors.Text
+        end
+        if self._dockRowLock then
+            if self._dockRowLock._blocker then
+                self._dockRowLock._blocker.BackgroundColor3 = Colors.Background
+            end
+            if self._dockRowLock._blockerLabel then
+                self._dockRowLock._blockerLabel.TextColor3 = Colors.Text
+            end
+        end
+    end
+    if self._expanded and self._drawerMode == "Controls" then
+        self:_SyncControlsState()
+    end
 end
 
 function DynamicIsland:_SetDrawerVisualState(visibleFactor: number, duration: number)
@@ -1678,6 +2187,14 @@ end
 function DynamicIsland:_MeasureDrawerHeight(): number
     local topPad = IslandSizes.DrawerTopPadding or 10
     local bottomPad = IslandSizes.DrawerBottomPadding or 12
+    if self._drawerMode == "Controls" then
+        local btnH = Sizes.Button.Height or 40
+        local minControlsH = 20 + 8 + btnH + 8 + btnH + 8 + 34
+        local panelH = if self._controlsPanel and self._controlsPanel.Parent
+            then self._controlsPanel.AbsoluteSize.Y
+            else 0
+        return math.ceil(math.max(panelH, minControlsH)) + topPad + bottomPad + 2
+    end
     local contentY = if self._drawerLayout then self._drawerLayout.AbsoluteContentSize.Y else 0
     if contentY <= 0 then
         return 64
@@ -1742,6 +2259,22 @@ function DynamicIsland:ShowStatus(statusConfig: StatusConfig)
     self._lastStatus = status
     self._sessionId += 1
     local sessionId = self._sessionId
+
+    self._drawerMode = "Status"
+    if self._controlsPanel then
+        self._controlsPanel.Visible = false
+    end
+    if self._statusPanel then
+        self._statusPanel.Visible = true
+    end
+    if self._controlsIcon then
+        self._controlsIcon.ImageColor3 = if self._controlsHovered
+            then Colors.Text
+            else Colors.TextDark
+    end
+    if self._controlsBtnStroke then
+        self._controlsBtnStroke.Color = Colors.Border
+    end
 
     if status.Sticky ~= nil then
         self._sticky = status.Sticky == true
@@ -1812,7 +2345,18 @@ function DynamicIsland:Collapse()
     end
 
     self._expanded = false
+    self._drawerMode = "Status"
     self:SetIndicatorState("Idle")
+    if self._controlsIcon then
+        Tween.Create(
+            self._controlsIcon,
+            { ImageColor3 = if self._controlsHovered then Colors.Text else Colors.TextDark },
+            "Fast"
+        )
+    end
+    if self._controlsBtnStroke then
+        Tween.Create(self._controlsBtnStroke, { Color = Colors.Border }, "Fast")
+    end
 
     local animDuration = self._animationDuration
     self:_SetDrawerVisualState(0, math.min(0.18, animDuration * 0.6))
@@ -1953,11 +2497,11 @@ end
 
 function DynamicIsland:SetShowTime(visible: boolean)
     self._showTime = visible == true
-    if self._rightGroup and self._rightGroup.Parent then
-        self._rightGroup.Visible = self._showTime
+    if self._barDivider2 and self._barDivider2.Parent then
+        self._barDivider2.Visible = self._showTime
     end
-    if self._leftRow and self._leftRow.Parent then
-        self._leftRow.Size = UDim2.new(1, if self._showTime then -58 else 0, 0, 32)
+    if self._timeLabel and self._timeLabel.Parent then
+        self._timeLabel.Visible = self._showTime
     end
 end
 
@@ -2142,9 +2686,24 @@ function DynamicIsland:SetWindow(window: any)
 end
 
 function DynamicIsland:SetVisible(visible: boolean)
+    local isVisible = visible == true
     if self._island and self._island.Parent then
-        self._island.Visible = visible == true
+        self._island.Visible = isVisible
     end
+    if self._islandVisibleCheck then
+        self._islandVisibleCheck:SetValue(isVisible, true)
+    end
+    local win = self._window or self._dockedWindow
+    if win then
+        win._dynamicIslandVisible = isVisible
+        if win._dynamicIslandToggle and type(win._dynamicIslandToggle.SetValue) == "function" then
+            win._dynamicIslandToggle:SetValue(isVisible, true)
+        end
+    end
+end
+
+function DynamicIsland:GetVisible(): boolean
+    return self._island ~= nil and self._island.Visible == true
 end
 
 function DynamicIsland:Configure(updates: DynamicIslandConfig)
@@ -2257,6 +2816,15 @@ function DynamicIsland:Destroy()
     if self._countdownThread then
         pcall(task.cancel, self._countdownThread)
         self._countdownThread = nil
+    end
+
+    if self._trackerCheck and self._trackerCheck.Destroy then
+        self._trackerCheck:Destroy()
+        self._trackerCheck = nil
+    end
+    if self._dockIslandCheck and self._dockIslandCheck.Destroy then
+        self._dockIslandCheck:Destroy()
+        self._dockIslandCheck = nil
     end
 
     if self._pulseTween then

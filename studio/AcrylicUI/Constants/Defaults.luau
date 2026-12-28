@@ -98,6 +98,10 @@ local Defaults = {
             Name = "Toggle",
             Enabled = false,
         },
+        Checkbox = {
+            Name = "Checkbox",
+            Checked = false,
+        },
         Slider = {
             Name = "Slider",
         },

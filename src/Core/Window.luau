@@ -97,7 +97,9 @@ local ConfigDefaults = Defaults.Config or {}
 local NotificationDefaults = Defaults.Notification or {}
 local MessageDefaults = Defaults.Messages or {}
 local CommonDefaults = Defaults.Components and Defaults.Components.Common or {}
+local ConfigUIDefaults = (Defaults.Components and Defaults.Components.ConfigUI) or {}
 local WindowIcons = Icons.Window or {}
+local ComponentIcons = Icons.Components or {}
 local NotificationIcons = Icons.Notification or {}
 local WindowLayers = Layers.Window or {}
 local WindowChromeSizes = Sizes.WindowChrome or {}
@@ -272,6 +274,12 @@ function Window.new(config: WindowConfig?)
     self._configFolder = SanitizeConfigName(config.ConfigFolder or self._title)
     self._visible = true
     self._minimized = false
+    self._settingsOpen = false
+    self._settingsHovered = false
+    self._previousTabBeforeSettings = nil
+    self._settingsPage = nil
+    self._settingsElements = {}
+    self._dashboardTab = nil
     self._minimizedChangedEvent = Instance.new("BindableEvent")
     self._sections = {}
     self._keybinds = {}
@@ -295,6 +303,8 @@ function Window.new(config: WindowConfig?)
     self:_LoadAutoLoadState()
 
     self:_CreateGui()
+    self:_CreateDashboardTab()
+    self:_CreateSettingsPage()
     self:_SetupKeybinds()
 
     if Device.IsMobile() then
@@ -306,6 +316,10 @@ function Window.new(config: WindowConfig?)
 
     if self._autoLoad then
         self:ApplyAutoLoad()
+    end
+
+    if self._dashboardTab then
+        self:SelectTab(self._dashboardTab)
     end
 
     return self
@@ -737,7 +751,7 @@ function Window:_CreateWindowControls()
         controlFrameRightInset + (controlButtonWidth + controlFrameGap) * 2
     )
 
-    -- Settings icon button (matches top-right gear icon in reference)
+    -- Settings icon button (opens fixed built-in UI Settings panel in content canvas)
     local settingsBtn = Create.Instance("ImageLabel", {
         Name = "SettingsIcon",
         ImageColor3 = Colors.TextDark,
@@ -749,6 +763,8 @@ function Window:_CreateWindowControls()
         Parent = settingsControlFrame,
     })
     Create.ApplyIcon(settingsBtn, WindowIcons.Settings)
+    self._settingsBtn = settingsBtn
+    self._settingsControlFrame = settingsControlFrame
 
     local settingsClick = Create.Instance("TextButton", {
         Name = "ClickArea",
@@ -760,27 +776,25 @@ function Window:_CreateWindowControls()
     })
 
     settingsClick.MouseButton1Click:Connect(function()
-        if type(self._onSettings) == "function" then
-            self._onSettings()
-        elseif type(self._onHelp) == "function" then
-            self._onHelp()
-        else
-            self:Notify({
-                Title = "Settings",
-                Description = "Press " .. self._toggleKey.Name .. " to toggle the window.",
-                Duration = 2,
-            })
-        end
+        self:ToggleSettings()
     end)
 
     settingsClick.MouseEnter:Connect(function()
-        Tween.Create(settingsBtn, { ImageColor3 = Colors.Text }, "Fast")
+        self._settingsHovered = true
+        Tween.Create(settingsBtn, {
+            ImageColor3 = if self._settingsOpen then Colors.Accent else Colors.Text,
+        }, "Fast")
         Tween.Create(settingsControlFrame, { BackgroundTransparency = 0.55 }, "Fast")
     end)
 
     settingsClick.MouseLeave:Connect(function()
-        Tween.Create(settingsBtn, { ImageColor3 = Colors.TextDark }, "Fast")
-        Tween.Create(settingsControlFrame, { BackgroundTransparency = 1 }, "Fast")
+        self._settingsHovered = false
+        Tween.Create(settingsBtn, {
+            ImageColor3 = if self._settingsOpen then Colors.Accent else Colors.TextDark,
+        }, "Fast")
+        Tween.Create(settingsControlFrame, {
+            BackgroundTransparency = if self._settingsOpen then 0.55 else 1,
+        }, "Fast")
     end)
 
     -- Minimize button
@@ -1766,8 +1780,14 @@ function Window:CreateDynamicIsland(config: DynamicIsland.DynamicIslandConfig?)
     resolvedConfig.Parent = resolvedConfig.Parent or self._screenGui
     resolvedConfig.Title = resolvedConfig.Title or self._title
     resolvedConfig.Icon = resolvedConfig.Icon or self._logo
+    if resolvedConfig.Visible == nil and self._dynamicIslandVisible ~= nil then
+        resolvedConfig.Visible = self._dynamicIslandVisible
+    end
 
     self._dynamicIsland = DynamicIsland.new(resolvedConfig)
+    if self._dynamicIslandToggle and type(self._dynamicIslandToggle.SetValue) == "function" then
+        self._dynamicIslandToggle:SetValue(self._dynamicIsland:GetVisible())
+    end
     return self._dynamicIsland
 end
 
@@ -1817,6 +1837,814 @@ end
     @param name string - Section name
     @return Section - Section instance
 ]]
+function Window:_SyncSettingsButtonVisual()
+    if self._settingsBtn and self._settingsBtn.Parent then
+        Tween.Create(self._settingsBtn, {
+            ImageColor3 = if self._settingsOpen
+                then Colors.Accent
+                elseif self._settingsHovered then Colors.Text
+                else Colors.TextDark,
+        }, "Fast")
+    end
+    if self._settingsControlFrame and self._settingsControlFrame.Parent then
+        Tween.Create(self._settingsControlFrame, {
+            BackgroundTransparency = if self._settingsOpen or self._settingsHovered
+                then 0.55
+                else 1,
+        }, "Fast")
+    end
+end
+
+function Window:_CreateDashboardTab()
+    local Section = require(script.Parent.Parent.Components.Section)
+    local dashSection = Section.new(self, "")
+    table.insert(self._sections, dashSection)
+
+    local dashTab = dashSection:CreateTab(
+        "Dashboard",
+        WindowIcons.MobileToggle or "rbxassetid://112235310154264"
+    )
+    local dashRoot = dashTab._content
+
+    local function detectExecutorName(): string
+        for _, fnName in ipairs({ "identifyexecutor", "getexecutorname" }) do
+            local fn = safeGet(fnName)
+            if fn then
+                local ok, res = pcall(fn)
+                if ok and type(res) == "string" and res ~= "" then
+                    return res
+                end
+            end
+        end
+        return if Services.RunService:IsStudio() then "Studio" else "Roblox"
+    end
+
+    local function formatClockHms(totalSeconds: number): string
+        local clamped = math.max(0, math.floor(totalSeconds))
+        local hrs = math.floor(clamped / 3600)
+        local mins = math.floor((clamped % 3600) / 60)
+        local secs = clamped % 60
+        return string.format("%02dh %02dm %02ds", hrs, mins, secs)
+    end
+
+    local localPlayer = Services.Players.LocalPlayer
+    local executorName = detectExecutorName()
+    local initialGameName = if game.PlaceId > 0
+        then ("Place #" .. tostring(game.PlaceId))
+        else "Place1 (Studio)"
+
+    -- 1. Hero Welcome Banner
+    local heroWrapper = Create.Instance("Frame", {
+        Name = "HubWelcomeWrapper",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 174),
+        ClipsDescendants = false,
+        Parent = dashRoot,
+    })
+
+    local heroCard = Create.Instance("Frame", {
+        Name = "HubWelcomeCard",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 26),
+        Size = UDim2.new(1, 0, 0, 148),
+        ClipsDescendants = false,
+        Parent = heroWrapper,
+    })
+    Create.Corner(heroCard, Sizes.Corner.Window or 14)
+    local heroStroke = Create.Stroke(heroCard, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Gradient(heroStroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+        Rotation = 90,
+    })
+    Create.Shadow(heroCard, {
+        Transparency = 0.42,
+        BlurRadius = 12,
+        Offset = UDim2.fromOffset(0, 4),
+        ShowBehindParent = false,
+    })
+
+    local heroGlowClip = Create.Instance("Frame", {
+        Name = "HeroGlowClip",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ClipsDescendants = true,
+        ZIndex = 1,
+        Parent = heroCard,
+    })
+    Create.Corner(heroGlowClip, Sizes.Corner.Window or 14)
+
+    local heroAmbientWash = Create.Instance("Frame", {
+        Name = "AmbientWash",
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 1,
+        Parent = heroGlowClip,
+    })
+    Create.Corner(heroAmbientWash, Sizes.Corner.Window or 14)
+    Create.Instance("UIGradient", {
+        Color = ColorSequence.new(Color3.fromRGB(220, 228, 240), Color3.fromRGB(255, 255, 255)),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(0.38, 0.99),
+            NumberSequenceKeypoint.new(0.62, 0.95),
+            NumberSequenceKeypoint.new(0.82, 0.89),
+            NumberSequenceKeypoint.new(1, 0.94),
+        }),
+        Rotation = 0,
+        Parent = heroAmbientWash,
+    })
+
+    local playerAvatarImg = Create.Instance("ImageLabel", {
+        Name = "PlayerAvatar",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -14, 1, -1),
+        Size = UDim2.fromOffset(180, 180),
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 4,
+        Parent = heroCard,
+    })
+
+    if localPlayer then
+        task.spawn(function()
+            local ok, thumb = pcall(function()
+                return Services.Players:GetUserThumbnailAsync(
+                    localPlayer.UserId,
+                    Enum.ThumbnailType.AvatarBust,
+                    Enum.ThumbnailSize.Size420x420
+                )
+            end)
+            if ok and thumb and thumb ~= "" and playerAvatarImg.Parent then
+                playerAvatarImg.Image = thumb
+            end
+        end)
+    end
+
+    local displayName = if localPlayer and localPlayer.DisplayName ~= ""
+        then localPlayer.DisplayName
+        elseif localPlayer then localPlayer.Name
+        else "Player"
+    local userIdText = if localPlayer then tostring(localPlayer.UserId) else "0"
+    local accountAgeText = if localPlayer then (tostring(localPlayer.AccountAge) .. "d") else "0d"
+
+    local heroLeft = Create.Instance("Frame", {
+        Name = "HeroContent",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(22, 16),
+        Size = UDim2.new(1, -214, 1, -32),
+        ZIndex = 3,
+        Parent = heroCard,
+    })
+
+    local heroGameNameLbl = Create.Instance("TextLabel", {
+        Name = "HeroGameName",
+        FontFace = Fonts.Medium,
+        Text = initialGameName,
+        TextColor3 = Colors.TextDark,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 0, 18),
+        Parent = heroLeft,
+    })
+
+    local welcomeTitleLbl = Create.Instance("TextLabel", {
+        Name = "WelcomeHubTitle",
+        FontFace = Fonts.Bold,
+        Text = "Welcome to Acrylic Hub,\n" .. displayName,
+        TextColor3 = Colors.Text,
+        TextSize = 21,
+        LineHeight = 1.12,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 26),
+        Size = UDim2.new(1, 0, 0, 52),
+        Parent = heroLeft,
+    })
+
+    local heroBottomRow = Create.Instance("Frame", {
+        Name = "HeroBottomRow",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0, 1),
+        Position = UDim2.new(0, 0, 1, 0),
+        Size = UDim2.new(1, 0, 0, 28),
+        Parent = heroLeft,
+    })
+    local heroBottomLayout = Create.ListLayout(
+        heroBottomRow,
+        10,
+        Enum.SortOrder.LayoutOrder,
+        Enum.FillDirection.Horizontal
+    )
+    heroBottomLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local welcomeMetaLbl = Create.Instance("TextLabel", {
+        Name = "PlayerMeta",
+        FontFace = Fonts.Regular,
+        Text = "ID: " .. userIdText .. "  •  Account: " .. accountAgeText,
+        TextColor3 = Colors.TextDark,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 28),
+        LayoutOrder = 1,
+        Parent = heroBottomRow,
+    })
+
+    -- 2. Current Game & Server Info Row
+    local envRow = Create.Instance("Frame", {
+        Name = "EnvironmentRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 84),
+        Parent = dashRoot,
+    })
+
+    local gameCard = Create.Instance("Frame", {
+        Name = "ExperienceCard",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.52, -5, 1, 0),
+        Parent = envRow,
+    })
+    Create.Corner(gameCard, Sizes.Corner.Window or 14)
+    local gameCardStroke = Create.Stroke(gameCard, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Shadow(gameCard, {
+        Transparency = 0.42,
+        BlurRadius = 10,
+        Offset = UDim2.fromOffset(0, 3),
+        ShowBehindParent = false,
+    })
+    Create.Padding(gameCard, 12, 12, 14, 14)
+
+    local gameThumbFrame = Create.Instance("Frame", {
+        Name = "GameThumbBox",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 0, 0.5, 0),
+        Size = UDim2.fromOffset(58, 58),
+        ClipsDescendants = true,
+        Parent = gameCard,
+    })
+    Create.Corner(gameThumbFrame, Sizes.Corner.Large or 10)
+    local gameThumbStroke = Create.Stroke(gameThumbFrame, Colors.Border, 0.15, 1)
+
+    local gameThumbImg = Create.Instance("ImageLabel", {
+        Name = "GameIcon",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ScaleType = Enum.ScaleType.Crop,
+        Image = self._logo or "rbxassetid://94586681223401",
+        Parent = gameThumbFrame,
+    })
+
+    Create.Instance("TextLabel", {
+        Name = "Caption",
+        FontFace = Fonts.Medium,
+        Text = "CURRENT EXPERIENCE",
+        TextColor3 = Colors.TextFade,
+        TextSize = 9,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(70, 5),
+        Size = UDim2.new(1, -70, 0, 13),
+        Parent = gameCard,
+    })
+
+    local expTitle = Create.Instance("TextLabel", {
+        Name = "GameName",
+        FontFace = Fonts.Bold,
+        Text = initialGameName,
+        TextColor3 = Colors.Text,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(70, 20),
+        Size = UDim2.new(1, -70, 0, 19),
+        Parent = gameCard,
+    })
+
+    local expMeta = Create.Instance("TextLabel", {
+        Name = "GameMeta",
+        FontFace = Fonts.Light,
+        Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  Roblox Studio",
+        TextColor3 = Colors.TextDark,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(70, 41),
+        Size = UDim2.new(1, -70, 0, 15),
+        Parent = gameCard,
+    })
+
+    if game.PlaceId > 0 then
+        gameThumbImg.Image = "rbxthumb://type=GameIcon&id="
+            .. tostring(game.PlaceId)
+            .. "&w=150&h=150"
+        task.spawn(function()
+            local ok, info = pcall(function()
+                return game:GetService("MarketplaceService"):GetProductInfoAsync(game.PlaceId)
+            end)
+            if ok and type(info) == "table" then
+                if info.Name then
+                    local resolvedName = tostring(info.Name)
+                    if expTitle.Parent then
+                        expTitle.Text = resolvedName
+                    end
+                    if heroGameNameLbl.Parent then
+                        heroGameNameLbl.Text = resolvedName
+                    end
+                end
+                if expMeta.Parent then
+                    local creator = if info.Creator and info.Creator.Name
+                        then tostring(info.Creator.Name)
+                        else "Unknown"
+                    expMeta.Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  " .. creator
+                end
+            end
+        end)
+    end
+
+    local serverCard = Create.Instance("Frame", {
+        Name = "ServerCard",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.fromScale(1, 0),
+        Size = UDim2.new(0.48, -5, 1, 0),
+        Parent = envRow,
+    })
+    Create.Corner(serverCard, Sizes.Corner.Window or 14)
+    local serverCardStroke = Create.Stroke(serverCard, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Shadow(serverCard, {
+        Transparency = 0.42,
+        BlurRadius = 10,
+        Offset = UDim2.fromOffset(0, 3),
+        ShowBehindParent = false,
+    })
+    Create.Padding(serverCard, 8, 8, 14, 14)
+
+    local function buildServerStatRow(
+        order: number,
+        labelTxt: string,
+        initialVal: string,
+        showDivider: boolean
+    ): TextLabel
+        local row = Create.Instance("Frame", {
+            Name = "Row_" .. tostring(order),
+            BackgroundTransparency = 1,
+            Position = UDim2.new(0, 0, 0, (order - 1) * 23),
+            Size = UDim2.new(1, 0, 0, 22),
+            Parent = serverCard,
+        })
+
+        Create.Instance("TextLabel", {
+            Name = "Key",
+            FontFace = Fonts.Medium,
+            Text = labelTxt,
+            TextColor3 = Colors.TextDark,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0.48, 0, 1, 0),
+            Parent = row,
+        })
+
+        local valLbl = Create.Instance("TextLabel", {
+            Name = "Value",
+            FontFace = Fonts.Bold,
+            Text = initialVal,
+            TextColor3 = Colors.Text,
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.fromScale(1, 0),
+            Size = UDim2.new(0.52, 0, 1, 0),
+            Parent = row,
+        })
+
+        if showDivider then
+            Create.Instance("Frame", {
+                Name = "Divider",
+                BackgroundColor3 = Colors.Border,
+                BackgroundTransparency = 0.3,
+                BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 1, -1),
+                Size = UDim2.new(1, 0, 0, 1),
+                Parent = row,
+            })
+        end
+
+        return valLbl
+    end
+
+    local shortJob = if game.JobId ~= "" then string.sub(game.JobId, 1, 8) else "Local"
+    local playersValLbl = buildServerStatRow(
+        1,
+        "Players Online",
+        tostring(#Services.Players:GetPlayers()) .. " / " .. tostring(Services.Players.MaxPlayers),
+        true
+    )
+    local uptimeValLbl =
+        buildServerStatRow(2, "Server Uptime", formatClockHms(workspace.DistributedGameTime), true)
+    local serverInfoValLbl = buildServerStatRow(
+        3,
+        "Server / Client",
+        "#" .. shortJob .. "  •  " .. executorName,
+        false
+    )
+
+    local function refreshPlayerCount()
+        if playersValLbl and playersValLbl.Parent then
+            playersValLbl.Text = tostring(#Services.Players:GetPlayers())
+                .. " / "
+                .. tostring(Services.Players.MaxPlayers)
+        end
+    end
+    table.insert(self._connections, Services.Players.PlayerAdded:Connect(refreshPlayerCount))
+    table.insert(self._connections, Services.Players.PlayerRemoving:Connect(refreshPlayerCount))
+
+    task.spawn(function()
+        while not self._destroyed and uptimeValLbl and uptimeValLbl.Parent do
+            uptimeValLbl.Text = formatClockHms(workspace.DistributedGameTime)
+            task.wait(1)
+        end
+    end)
+
+    if type(Colors.OnThemeChanged) == "function" then
+        table.insert(
+            self._connections,
+            Colors:OnThemeChanged(function()
+                if heroCard and heroCard.Parent then
+                    heroCard.BackgroundColor3 = Colors.Background
+                    heroStroke.Color = Colors.Border
+                    heroGameNameLbl.TextColor3 = Colors.TextDark
+                    welcomeTitleLbl.TextColor3 = Colors.Text
+                    welcomeMetaLbl.TextColor3 = Colors.TextDark
+                end
+                if gameCard and gameCard.Parent then
+                    gameCard.BackgroundColor3 = Colors.Background
+                    gameCardStroke.Color = Colors.Border
+                    gameThumbFrame.BackgroundColor3 = Colors.Secondary
+                    gameThumbStroke.Color = Colors.Border
+                    expTitle.TextColor3 = Colors.Text
+                    expMeta.TextColor3 = Colors.TextDark
+                end
+                if serverCard and serverCard.Parent then
+                    serverCard.BackgroundColor3 = Colors.Background
+                    serverCardStroke.Color = Colors.Border
+                    playersValLbl.TextColor3 = Colors.Text
+                    uptimeValLbl.TextColor3 = Colors.Text
+                    serverInfoValLbl.TextColor3 = Colors.Text
+                end
+            end)
+        )
+    end
+
+    -- Lock Dashboard so user scripts cannot mutate or append sections/elements
+    local function lockImmutable()
+        warn("[AcrylicUI] Dashboard is built-in and immutable.")
+        return nil
+    end
+    for _, methodName in ipairs({
+        "CreateSection",
+        "CreateRow",
+        "CreateColumns",
+        "CreateCardRow",
+        "ItemRow",
+        "SectionHeader",
+        "StatusCard",
+        "TrackerCard",
+        "Button",
+        "Toggle",
+        "Checkbox",
+        "Slider",
+        "Dropdown",
+        "Keybind",
+        "ColorPicker",
+        "TextBox",
+        "Paragraph",
+        "CreateSubTab",
+        "CreateConfigSection",
+        "CreateSabotageSection",
+        "GetContent",
+    }) do
+        dashTab[methodName] = lockImmutable
+    end
+
+    self._dashboardTab = dashTab
+    return dashTab
+end
+
+function Window:GetDashboardTab()
+    return self._dashboardTab
+end
+
+function Window:_CreateSettingsPage()
+    local ContentSection = require(script.Parent.Parent.Components.ContentSection)
+
+    local settingsFrame = Create.Instance("Frame", {
+        Name = "BuiltInSettings_Content",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Visible = false,
+        Parent = self._contentContainer,
+    })
+    Create.ListLayout(settingsFrame, Sizes.Tab.ContentPadding or 10)
+
+    local hostProxy = {
+        _content = settingsFrame,
+        _window = self,
+    }
+    local function trackSettingEl(el)
+        table.insert(self._settingsElements, el)
+        return el
+    end
+
+    -- 1. Interface & Window Keybind + Unload
+    local uiSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 1: UI Settings"))
+    local uiRow = uiSection:CreateRow({ 0.55, 0.45 })
+
+    uiRow:Keybind({
+        Name = "Toggle UI Keybind",
+        Description = "Show or hide the window",
+        Default = self._toggleKey,
+        RegisterGlobal = false,
+        OnKeyChanged = function(newKey)
+            self:SetToggleKey(newKey)
+            self:Notify({
+                Title = "Keybind Updated",
+                Description = "Window toggle key set to " .. newKey.Name,
+                Duration = 2,
+            })
+        end,
+    })
+
+    uiRow:Button({
+        Name = "Unload UI",
+        Description = "Destroy and close everything",
+        Variant = "Primary",
+        Icon = WindowIcons.Close or "rbxassetid://119943770201674",
+        Callback = function()
+            self:Destroy()
+        end,
+    })
+
+    self._dynamicIslandToggle = uiSection:Toggle({
+        Name = "Dynamic Island",
+        Description = "Show or hide the Dynamic Island HUD",
+        Default = if self._dynamicIsland
+            then self._dynamicIsland:GetVisible()
+            elseif self._dynamicIslandVisible ~= nil then self._dynamicIslandVisible
+            else true,
+        Callback = function(enabled)
+            self._dynamicIslandVisible = enabled == true
+            if self._dynamicIsland and type(self._dynamicIsland.SetVisible) == "function" then
+                self._dynamicIsland:SetVisible(enabled == true)
+            end
+        end,
+    })
+
+    -- 2. Theme Area
+    local themeSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 2: Theme & Accent"))
+    local themeRow = themeSection:CreateRow({ 0.5, 0.5 })
+
+    local PRESETS = {
+        Monochrome = Color3.fromRGB(255, 255, 255),
+        Crimson = Color3.fromRGB(239, 68, 68),
+        ["Ocean Blue"] = Color3.fromRGB(59, 130, 246),
+        Emerald = Color3.fromRGB(34, 197, 94),
+        Violet = Color3.fromRGB(168, 85, 247),
+        Amber = Color3.fromRGB(245, 158, 11),
+    }
+
+    local accentPicker
+    local themePresetDropdown
+
+    themePresetDropdown = themeRow:Dropdown({
+        Name = "Theme Preset",
+        Inline = true,
+        Options = { "Monochrome", "Crimson", "Ocean Blue", "Emerald", "Violet", "Amber" },
+        Default = "Monochrome",
+        Callback = function(selected)
+            if type(selected) ~= "string" then
+                return
+            end
+            if selected == "Monochrome" then
+                Colors:ResetTheme()
+            elseif PRESETS[selected] then
+                Colors:SetTheme({ Accent = PRESETS[selected] })
+            end
+            if accentPicker and PRESETS[selected] then
+                accentPicker:SetColor(PRESETS[selected], true)
+            end
+        end,
+    })
+
+    accentPicker = themeRow:ColorPicker({
+        Name = "Accent Color",
+        Default = Colors.Accent or Color3.fromRGB(255, 255, 255),
+        Callback = function(color)
+            Colors:SetTheme({ Accent = color })
+        end,
+    })
+
+    themeSection:Button({
+        Name = "Reset Theme to Default",
+        Icon = ComponentIcons.Refresh or "rbxassetid://10723356507",
+        Callback = function()
+            Colors:ResetTheme()
+            themePresetDropdown:SetValue("Monochrome", true)
+            accentPicker:SetColor(Color3.fromRGB(255, 255, 255), true)
+            self:Notify({
+                Title = "Theme Reset",
+                Description = "Restored factory monochrome palette.",
+                Duration = 2,
+            })
+        end,
+    })
+
+    -- 3. Immutable Full Configuration Manager
+    local configSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 3: Configuration"))
+    local function getConfigOptions()
+        local configs = self:GetConfigs()
+        if #configs == 0 then
+            return { CONFIG_DEFAULT_NAME }
+        end
+        return configs
+    end
+
+    local configNameRow = configSection:CreateRow({ 0.5, 0.5 })
+    local configNameBox = configNameRow:TextBox({
+        Name = ConfigUIDefaults.ConfigName or "Config Name",
+        Default = self._currentConfig,
+        Placeholder = ConfigUIDefaults.ConfigPlaceholder or "Enter config name...",
+        Callback = function(text)
+            self._currentConfig = text
+        end,
+    })
+
+    local configDropdown = configNameRow:Dropdown({
+        Name = ConfigUIDefaults.SelectConfig or "Select Config",
+        Options = getConfigOptions(),
+        Default = self._currentConfig,
+        Callback = function(selected)
+            if type(selected) == "string" then
+                configNameBox:SetText(selected)
+                self._currentConfig = selected
+            end
+        end,
+    })
+
+    local actionRow1 = configSection:CreateRow({ 0.5, 0.5 })
+    actionRow1:Button({
+        Name = ConfigUIDefaults.SaveConfig or "Save Config",
+        Callback = function()
+            local configName = configNameBox:GetText()
+            if configName ~= "" and self:SaveConfig(configName) then
+                configDropdown:Refresh(getConfigOptions())
+            end
+        end,
+    })
+    actionRow1:Button({
+        Name = ConfigUIDefaults.LoadConfig or "Load Config",
+        Callback = function()
+            local configName = configNameBox:GetText()
+            if configName ~= "" then
+                self:LoadConfig(configName)
+            end
+        end,
+    })
+
+    local actionRow2 = configSection:CreateRow({ 0.5, 0.5 })
+    actionRow2:Button({
+        Name = ConfigUIDefaults.DeleteConfig or "Delete Config",
+        Callback = function()
+            local configName = configNameBox:GetText()
+            if configName ~= "" and self:DeleteConfig(configName) then
+                configDropdown:Refresh(getConfigOptions())
+            end
+        end,
+    })
+    actionRow2:Button({
+        Name = ConfigUIDefaults.RefreshConfigs or "Refresh Configs",
+        Callback = function()
+            configDropdown:Refresh(getConfigOptions())
+            self:Notify({
+                Title = MessageDefaults.ConfigsRefreshedTitle or "Configs Refreshed",
+                Description = MessageDefaults.ConfigsRefreshedDescription or "Config list updated",
+                Duration = NotificationDefaults.SuccessDuration or 2,
+                Icon = NotificationIcons.Config
+                    or ComponentIcons.Config
+                    or "rbxassetid://10723356507",
+            })
+        end,
+    })
+
+    local autoRow = configSection:CreateRow({ 0.5, 0.5 })
+    autoRow:Toggle({
+        Name = ConfigUIDefaults.AutoSave or "Auto Save",
+        Default = false,
+        Callback = function(enabled)
+            self:SetAutoSave(enabled)
+        end,
+    })
+    local autoLoadToggle
+    autoLoadToggle = autoRow:Toggle({
+        Name = ConfigUIDefaults.AutoLoad or "Auto Load",
+        Default = self:GetAutoLoad(),
+        Callback = function(enabled)
+            if not self:SetAutoLoad(enabled) then
+                autoLoadToggle:SetValue(not enabled, true)
+            end
+        end,
+    })
+
+    self._settingsPage = settingsFrame
+    return settingsFrame
+end
+
+function Window:OpenSettings()
+    if self._destroyed or not self._settingsPage then
+        return
+    end
+
+    if self._currentTab then
+        self._previousTabBeforeSettings = self._currentTab
+        self._currentTab:Deselect()
+        self._currentTab = nil
+    end
+
+    if self._contentContainer then
+        self._contentContainer.CanvasPosition = Vector2.zero
+    end
+
+    self._settingsOpen = true
+    self._settingsPage.Visible = true
+    self:_SyncSettingsButtonVisual()
+
+    if self._searchBox and self._searchBox.Text ~= "" then
+        self:_ApplySearchFilter(self._searchBox.Text)
+    end
+end
+
+function Window:CloseSettings()
+    if not self._settingsOpen then
+        return
+    end
+
+    self._settingsOpen = false
+    if self._settingsPage then
+        self._settingsPage.Visible = false
+    end
+    self:_SyncSettingsButtonVisual()
+
+    local restoreTab = self._previousTabBeforeSettings or self._dashboardTab
+    if restoreTab then
+        self:SelectTab(restoreTab)
+    end
+end
+
+function Window:ToggleSettings()
+    if self._settingsOpen then
+        self:CloseSettings()
+    else
+        self:OpenSettings()
+    end
+end
+
 function Window:CreateSection(name: string)
     local Section = require(script.Parent.Parent.Components.Section)
     local section = Section.new(self, name)
@@ -1838,7 +2666,7 @@ end
     @param tab Tab - The tab to select
 ]]
 function Window:_ApplySearchFilter(query: string)
-    if not self._currentTab or not self._currentTab._elements then
+    if not self._settingsOpen and (not self._currentTab or not self._currentTab._elements) then
         return
     end
 
@@ -1892,7 +2720,9 @@ function Window:_ApplySearchFilter(query: string)
         end
     end
 
-    if self._currentTab._currentSubTab then
+    if self._settingsOpen then
+        filterElements(self._settingsElements)
+    elseif self._currentTab._currentSubTab then
         filterElements(self._currentTab._currentSubTab._elements)
     else
         filterElements(self._currentTab._elements)
@@ -1900,6 +2730,14 @@ function Window:_ApplySearchFilter(query: string)
 end
 
 function Window:SelectTab(tab)
+    if self._settingsOpen then
+        self._settingsOpen = false
+        if self._settingsPage then
+            self._settingsPage.Visible = false
+        end
+        self:_SyncSettingsButtonVisual()
+    end
+
     if self._currentTab then
         self._currentTab:Deselect()
     end
@@ -2362,6 +3200,15 @@ function Window:Destroy()
         end
     end
     table.clear(self._sections)
+
+    for _, el in ipairs(self._settingsElements) do
+        if el and el.Destroy then
+            pcall(function()
+                el:Destroy()
+            end)
+        end
+    end
+    table.clear(self._settingsElements)
 
     for _, connection in ipairs(self._connections) do
         if typeof(connection) == "RBXScriptConnection" then

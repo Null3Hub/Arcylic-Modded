@@ -13,6 +13,7 @@ local Constants = {
 }
 
 local IconResolver = require(script.Parent.IconResolver)
+local Services = require(script.Parent.Services)
 local Tween = require(script.Parent.Tween)
 
 local Create = {}
@@ -399,6 +400,125 @@ function Create.ComponentLabel(
         Size = UDim2.new(1, -(rightPadding or 50), 0, Constants.Sizes.Component.LabelHeight or 20),
         Parent = parent,
     }) :: TextLabel
+end
+
+local function measureSingleLineTextWidth(label: TextLabel, size: number, plainText: string): number
+    local okBounds, bounds = pcall(function()
+        local params = Instance.new("GetTextBoundsParams")
+        params.Text = plainText
+        params.Font = label.FontFace
+        params.Size = size
+        params.Width = 10000
+        return Services.TextService:GetTextBoundsAsync(params)
+    end)
+    if okBounds and typeof(bounds) == "Vector2" then
+        return bounds.X
+    end
+
+    local okSize, legacyBounds = pcall(function()
+        return Services.TextService:GetTextSize(
+            plainText,
+            size,
+            Enum.Font.GothamMedium,
+            Vector2.new(10000, 100)
+        )
+    end)
+    if okSize and typeof(legacyBounds) == "Vector2" then
+        return legacyBounds.X
+    end
+
+    return #plainText * (size * 0.56)
+end
+
+function Create.GetEffectiveScale(gui: Instance): number
+    local scale = 1
+    local cur: Instance? = gui
+    while cur do
+        local s = cur:FindFirstChildOfClass("UIScale")
+        if s and s.Scale > 0.05 then
+            scale *= s.Scale
+        end
+        if cur:IsA("ScreenGui") then
+            break
+        end
+        cur = cur.Parent
+    end
+    return scale
+end
+
+function Create.FitLabelText(
+    label: TextLabel?,
+    maxSize: number?,
+    minSize: number?
+): { Disconnect: () -> () }?
+    if not label then
+        return nil
+    end
+
+    local upper = math.max(8, maxSize or Constants.Fonts.Size.Normal or 14)
+    local lower = math.clamp(minSize or 10, 8, upper)
+    local connections: { RBXScriptConnection } = {}
+    local fitting = false
+
+    local function refit()
+        if fitting or not label or not label.Parent then
+            return
+        end
+        local absW = label.AbsoluteSize.X
+        if absW <= 2 then
+            return
+        end
+
+        fitting = true
+        local effectiveScale = Create.GetEffectiveScale(label)
+        local logicalW = (absW / math.max(0.1, effectiveScale)) - 2
+        local rawText = label.Text or ""
+        local plainText = if label.RichText then (rawText:gsub("<[^>]+>", "")) else rawText
+
+        if plainText == "" or logicalW <= 4 then
+            label.TextSize = upper
+            fitting = false
+            return
+        end
+
+        local chosen = lower
+        for candidate = upper, lower, -1 do
+            if measureSingleLineTextWidth(label, candidate, plainText) <= logicalW then
+                chosen = candidate
+                break
+            end
+        end
+
+        if label.TextSize ~= chosen then
+            label.TextSize = chosen
+        end
+        fitting = false
+    end
+
+    table.insert(connections, label:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit))
+    table.insert(connections, label:GetPropertyChangedSignal("Text"):Connect(refit))
+
+    local winGui = label:FindFirstAncestorOfClass("ScreenGui")
+    if winGui then
+        local containerScale = winGui:FindFirstChildWhichIsA("UIScale", true)
+        if containerScale then
+            table.insert(
+                connections,
+                containerScale:GetPropertyChangedSignal("Scale"):Connect(refit)
+            )
+        end
+    end
+
+    task.defer(refit)
+
+    return {
+        Disconnect = function()
+            for _, c in ipairs(connections) do
+                c:Disconnect()
+            end
+            table.clear(connections)
+        end,
+    }
 end
 
 function Create.HoverEffect(

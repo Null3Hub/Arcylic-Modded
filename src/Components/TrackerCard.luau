@@ -1353,6 +1353,9 @@ function TrackerCard:DockTo(targetWindow: any?, edge: TrackerDockEdge?, instant:
     if not self._isExternal then
         return false
     end
+    if self._frame and self._frame.Parent and not self._frame.Visible then
+        return false
+    end
 
     local win = targetWindow or self._window
     local resolvedEdge: TrackerDockEdge = normalizeSideDockEdge(edge) or "Right"
@@ -1489,6 +1492,10 @@ function TrackerCard:SetVisible(visible: boolean)
     if self._frame and self._frame.Parent then
         self._frame.Visible = visible == true
     end
+end
+
+function TrackerCard:GetVisible(): boolean
+    return self._frame ~= nil and self._frame.Parent ~= nil and self._frame.Visible == true
 end
 
 function TrackerCard:_RenderFooter()

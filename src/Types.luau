@@ -71,6 +71,16 @@ export type ToggleConfig = {
     Callback: ((enabled: boolean) -> ())?,
 }
 
+export type CheckboxConfig = {
+    Name: string?,
+    Description: string?,
+    Desc: string?,
+    Tooltip: string?,
+    Default: boolean?,
+    Flag: string?,
+    Callback: ((checked: boolean) -> ())?,
+}
+
 export type SliderConfig = {
     Name: string?,
     Description: string?,

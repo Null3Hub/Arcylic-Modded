@@ -196,6 +196,17 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         )
     )
 
+    local fitDropLabel = Create.FitLabelText(self._label, 14, 10)
+    if fitDropLabel then
+        table.insert(self._connections, fitDropLabel)
+    end
+    if descLabel then
+        local fitDropDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitDropDesc then
+            table.insert(self._connections, fitDropDesc)
+        end
+    end
+
     -- Selected display
     self._display = Create.Instance("Frame", {
         Name = "Display",
@@ -245,6 +256,13 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         ZIndex = DropdownLayers.Display or 2,
         Parent = self._display,
     })
+
+    if self._inline then
+        local fitSelected = Create.FitLabelText(self._selectedLabel, 14, 10)
+        if fitSelected then
+            table.insert(self._connections, fitSelected)
+        end
+    end
 
     -- Arrow indicator
     self._arrow = Create.Instance("ImageLabel", {

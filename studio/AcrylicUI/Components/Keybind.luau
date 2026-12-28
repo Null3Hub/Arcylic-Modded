@@ -45,6 +45,17 @@ function Keybind.new(parent: Instance, config, window)
         UDim2.new(1, -90, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
+    local fitKbTitle = Create.FitLabelText(self._titleLabel, 14, 10)
+    if fitKbTitle then
+        table.insert(self._connections, fitKbTitle)
+    end
+    if descLabel then
+        local fitKbDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitKbDesc then
+            table.insert(self._connections, fitKbDesc)
+        end
+    end
+
     self._box = Create.Instance("Frame", {
         Name = "KeyBox",
         BackgroundColor3 = Colors.Canvas or Colors.Secondary,
@@ -91,17 +102,21 @@ function Keybind.new(parent: Instance, config, window)
 
     self._currentKey = default
     self._listening = false
+    self._onKeyChanged = config.OnKeyChanged
+    self._registerGlobal = config.RegisterGlobal ~= false
 
-    self._id = name
-        .. "_"
-        .. tostring(math.floor(os.clock() * (KeybindDefaults.IdClockScale or 1000)))
-    window:RegisterKeybind(self._id, self._currentKey, function()
-        if self._blocked then
-            return
-        end
+    if self._registerGlobal and window and window.RegisterKeybind then
+        self._id = name
+            .. "_"
+            .. tostring(math.floor(os.clock() * (KeybindDefaults.IdClockScale or 1000)))
+        window:RegisterKeybind(self._id, self._currentKey, function()
+            if self._blocked then
+                return
+            end
 
-        callback()
-    end)
+            callback()
+        end)
+    end
 
     local compactStyle = config.Compact == true
 
@@ -209,8 +224,13 @@ function Keybind.new(parent: Instance, config, window)
         if input.UserInputType == Enum.UserInputType.Keyboard then
             self._currentKey = input.KeyCode
             self._listening = false
-            window:UpdateKeybind(self._id, self._currentKey)
+            if self._id and window and window.UpdateKeybind then
+                window:UpdateKeybind(self._id, self._currentKey)
+            end
             refresh()
+            if type(self._onKeyChanged) == "function" then
+                self._onKeyChanged(self._currentKey)
+            end
         end
     end)
 
@@ -245,10 +265,15 @@ function Keybind.new(parent: Instance, config, window)
     return self
 end
 
-function Keybind:SetKey(key: Enum.KeyCode)
+function Keybind:SetKey(key: Enum.KeyCode, silent: boolean?)
     self._currentKey = key
-    self._window:UpdateKeybind(self._id, self._currentKey)
+    if self._id and self._window and self._window.UpdateKeybind then
+        self._window:UpdateKeybind(self._id, self._currentKey)
+    end
     self._refresh()
+    if not silent and type(self._onKeyChanged) == "function" then
+        self._onKeyChanged(self._currentKey)
+    end
 end
 
 function Keybind:GetKey(): Enum.KeyCode

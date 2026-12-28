@@ -666,6 +666,11 @@ local function attachContainerElementFactories(target, container: Instance, wind
         return addEl(Toggle.new(container, config, window))
     end
 
+    target.Checkbox = function(_self, config)
+        local Checkbox = __require("Components.Checkbox")
+        return addEl(Checkbox.new(container, config, window))
+    end
+
     target.Slider = function(_self, config)
         local Slider = __require("Components.Slider")
         return addEl(Slider.new(container, config, window))
@@ -894,6 +899,7 @@ function Bento.Row(parent: Instance, window, configOrWeights)
         "Paragraph",
         "Button",
         "Toggle",
+        "Checkbox",
         "Slider",
         "Dropdown",
         "Keybind",
@@ -1092,11 +1098,16 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         local function syncPrimaryLabelMaxSize()
             local frameW = self._frame.AbsoluteSize.X
             if frameW > 0 then
-                labelConstraint.MaxSize = Vector2.new(math.max(24, frameW - 52), 9999)
+                local logicalW = frameW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+                labelConstraint.MaxSize = Vector2.new(math.max(24, logicalW - 52), 9999)
             end
         end
         syncPrimaryLabelMaxSize()
         self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncPrimaryLabelMaxSize)
+        local fitPrimaryConn = Create.FitLabelText(self._label, 14, 10)
+        if fitPrimaryConn then
+            table.insert(self._connections, fitPrimaryConn)
+        end
     else
         -- Button label
         self._label = Create.ComponentLabel(
@@ -1118,6 +1129,17 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
                 Sizes.Component.DescriptionHeight or 14
             )
         )
+
+        local fitBtnLabel = Create.FitLabelText(self._label, 14, 10)
+        if fitBtnLabel then
+            table.insert(self._connections, fitBtnLabel)
+        end
+        if descLabel then
+            local fitBtnDesc = Create.FitLabelText(descLabel, 11, 9)
+            if fitBtnDesc then
+                table.insert(self._connections, fitBtnDesc)
+            end
+        end
 
         -- Icon
         self._icon = Create.Instance("ImageLabel", {
@@ -1267,6 +1289,274 @@ end
 return Button
 end
 
+__modules["Components.Checkbox"] = function()
+--[[
+    AcrylicUI - Checkbox Component
+
+    Compact monochrome animated checkbox control.
+]]
+
+local Create = __require("Utils.Create")
+local BaseComponent = __require("Core.BaseComponent")
+local Tween = __require("Utils.Tween")
+local Colors = __require("Constants.Colors")
+local Sizes = __require("Constants.Sizes")
+local Defaults = __require("Constants.Defaults")
+local Icons = __require("Constants.Icons")
+
+local Checkbox = {}
+Checkbox.__index = Checkbox
+setmetatable(Checkbox, { __index = BaseComponent })
+
+local ComponentDefaults = Defaults.Components or {}
+local CommonDefaults = ComponentDefaults.Common or {}
+local CheckboxDefaults = ComponentDefaults.Checkbox or {}
+local CheckboxSizes = Sizes.Checkbox or {}
+local ComponentIcons = Icons.Components or {}
+
+export type CheckboxConfig = {
+    Name: string?,
+    Description: string?,
+    Desc: string?,
+    Tooltip: string?,
+    Default: boolean?,
+    Flag: string?,
+    Callback: ((checked: boolean) -> ())?,
+}
+
+export type CheckboxObject = {
+    SetValue: (self: CheckboxObject, value: boolean, silent: boolean?) -> (),
+    GetValue: (self: CheckboxObject) -> boolean,
+    Block: (self: CheckboxObject, text: string?) -> (),
+    Unblock: (self: CheckboxObject) -> (),
+    IsBlocked: (self: CheckboxObject) -> boolean,
+    Destroy: (self: CheckboxObject) -> (),
+}
+
+function Checkbox.new(parent: Instance, config: CheckboxConfig, window): CheckboxObject
+    config = config or {}
+
+    local name = config.Name or CheckboxDefaults.Name or "Checkbox"
+    local default = if config.Default == nil
+        then (CheckboxDefaults.Checked or false)
+        else config.Default == true
+    local callback = config.Callback or function() end
+    local description = Create.GetDescription(config)
+    local hasDescription = description ~= nil
+    local height = hasDescription
+            and (Sizes.Component.HeightWithDescription or CommonDefaults.HeightWithDescription or 50)
+        or Sizes.Button.Height
+    local boxSize = CheckboxSizes.Size or 18
+    local rightOffset = CheckboxSizes.RightOffset or 28
+    local rightPad = CheckboxSizes.LabelRightPadding or 40
+
+    local self = BaseComponent.new(Checkbox, {
+        Parent = parent,
+        Size = UDim2.new(1, 0, 0, height),
+        Blockable = true,
+        Flag = config.Flag,
+        Window = window,
+    })
+
+    self._checked = default
+    self._callback = callback
+
+    self._label = Create.ComponentLabel(self._frame, name, hasDescription, rightPad)
+
+    local descLabel = Create.Description(
+        self._frame,
+        description,
+        UDim2.new(0, Sizes.Component.LabelLeft or 10, 0, Sizes.Component.DescriptionTop or 27),
+        UDim2.new(1, -rightPad, 0, Sizes.Component.DescriptionHeight or 14)
+    )
+
+    local fitLabelConn = Create.FitLabelText(self._label, 14, 10)
+    if fitLabelConn then
+        table.insert(self._connections, fitLabelConn)
+    end
+    if descLabel then
+        local fitDescConn = Create.FitLabelText(descLabel, 11, 9)
+        if fitDescConn then
+            table.insert(self._connections, fitDescConn)
+        end
+    end
+
+    self._box = Create.Instance("Frame", {
+        Name = "CheckboxBox",
+        BackgroundColor3 = if self._checked
+            then Colors.Toggle.Enabled
+            else (Colors.Canvas or Colors.Secondary),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -(rightOffset - boxSize), 0.5, 0),
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(boxSize, boxSize),
+        Parent = self._frame,
+    })
+    Create.Corner(self._box, Sizes.Corner.Small or 6)
+    self._boxStroke = Create.Stroke(
+        self._box,
+        if self._checked then Colors.Toggle.Enabled else Colors.Border,
+        if self._checked then 0 else 0.15,
+        1
+    )
+
+    self._boxScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = self._box,
+    })
+
+    self._checkIcon = Create.Instance("ImageLabel", {
+        Name = "CheckIcon",
+        BackgroundTransparency = 1,
+        ImageColor3 = Colors.Toggle.Circle,
+        ImageTransparency = if self._checked then 0 else 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(boxSize - 6, boxSize - 6),
+        ScaleType = Enum.ScaleType.Fit,
+        Parent = self._box,
+    })
+    Create.ApplyIcon(
+        self._checkIcon,
+        nil,
+        ComponentIcons.DropdownSelected or "rbxassetid://88132848916505"
+    )
+
+    local button = Create.Instance("TextButton", {
+        Name = "ClickArea",
+        Text = CommonDefaults.EmptyText or "",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 1, 0),
+        Parent = self._frame,
+    })
+
+    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
+    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    self._hovered = false
+
+    self:Connect(button.MouseEnter, function()
+        self._hovered = true
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = hoverBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.AccentBorder or Colors.Border }, "Fast")
+            end
+        end
+    end)
+
+    self:Connect(button.MouseLeave, function()
+        self._hovered = false
+        if not self._blocked then
+            Tween.Create(self._frame, { BackgroundTransparency = normalBg }, "Fast")
+            if self._stroke then
+                Tween.Create(self._stroke, { Color = Colors.Border }, "Fast")
+            end
+        end
+    end)
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Secondary
+        if self._stroke then
+            self._stroke.Color = if self._hovered
+                then (Colors.AccentBorder or Colors.Border)
+                else Colors.Border
+        end
+        if self._label then
+            self._label.TextColor3 = Colors.Text
+        end
+        self._box.BackgroundColor3 = if self._checked
+            then Colors.Toggle.Enabled
+            else (Colors.Canvas or Colors.Secondary)
+        if self._boxStroke then
+            self._boxStroke.Color = if self._checked then Colors.Toggle.Enabled else Colors.Border
+        end
+        self._checkIcon.ImageColor3 = Colors.Toggle.Circle
+    end)
+
+    self:Connect(button.MouseButton1Click, function()
+        if self._blocked then
+            return
+        end
+
+        if self._boxScale then
+            self._boxScale.Scale = 0.88
+            Tween.Create(
+                self._boxScale,
+                { Scale = 1 },
+                0.24,
+                Enum.EasingStyle.Back,
+                Enum.EasingDirection.Out
+            )
+        end
+        self:SetValue(not self._checked)
+    end)
+
+    local baseBlock = self.Block
+    self.Block = function(component, text: string?)
+        if component._checked then
+            component:SetValue(false)
+        end
+        baseBlock(component, text)
+    end
+
+    Create.Configurable(self, self._flag, "Checkbox", function()
+        return self._checked
+    end, function(value)
+        if type(value) == "boolean" then
+            self:SetValue(value, true)
+        end
+    end)
+
+    self:BindTooltip({
+        Title = name,
+        Text = description,
+        Tooltip = config.Tooltip,
+        Labels = if descLabel then { self._label, descLabel } else { self._label },
+        Trigger = button,
+    })
+
+    return self
+end
+
+function Checkbox:_UpdateVisual()
+    if self._checked then
+        Tween.Create(self._box, { BackgroundColor3 = Colors.Toggle.Enabled }, "Fast")
+        if self._boxStroke then
+            Tween.Create(
+                self._boxStroke,
+                { Color = Colors.Toggle.Enabled, Transparency = 0 },
+                "Fast"
+            )
+        end
+        Tween.Create(
+            self._checkIcon,
+            { ImageColor3 = Colors.Toggle.Circle, ImageTransparency = 0 },
+            "Fast"
+        )
+    else
+        Tween.Create(self._box, { BackgroundColor3 = Colors.Canvas or Colors.Secondary }, "Fast")
+        if self._boxStroke then
+            Tween.Create(self._boxStroke, { Color = Colors.Border, Transparency = 0.15 }, "Fast")
+        end
+        Tween.Create(self._checkIcon, { ImageTransparency = 1 }, "Fast")
+    end
+end
+
+function Checkbox:SetValue(value: boolean, silent: boolean?)
+    self._checked = value == true
+    self:_UpdateVisual()
+    if not silent then
+        self._callback(self._checked)
+    end
+end
+
+function Checkbox:GetValue(): boolean
+    return self._checked
+end
+
+return Checkbox
+end
+
 __modules["Components.ColorPicker"] = function()
 local Create = __require("Utils.Create")
 local Tween = __require("Utils.Tween")
@@ -1374,6 +1664,17 @@ function ColorPicker.new(parent: Instance, config, window)
         UDim2.new(1, -142, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
+    local fitCpTitle = Create.FitLabelText(titleLabel, 14, 10)
+    if fitCpTitle then
+        table.insert(self._connections, fitCpTitle)
+    end
+    if descLabel then
+        local fitCpDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitCpDesc then
+            table.insert(self._connections, fitCpDesc)
+        end
+    end
+
     local hexBadge = Create.Instance("Frame", {
         Name = "HexPill",
         BackgroundColor3 = Colors.Canvas or Colors.Background,
@@ -1456,7 +1757,12 @@ function ColorPicker.new(parent: Instance, config, window)
     end
 
     local function syncHexBadgeWidth()
-        local showHex = self._frame.AbsoluteSize.X >= 235
+        local absW = self._frame.AbsoluteSize.X
+        if absW <= 0 then
+            return
+        end
+        local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+        local showHex = logicalW >= 235
         hexBadge.Visible = showHex
         local rightPad = if showHex then 142 else 76
         titleLabel.Size = UDim2.new(1, -rightPad, 0, titleLabel.Size.Y.Offset)
@@ -2161,6 +2467,7 @@ local BaseComponent = __require("Core.BaseComponent")
 
 local Button = __require("Components.Button")
 local Toggle = __require("Components.Toggle")
+local Checkbox = __require("Components.Checkbox")
 local Slider = __require("Components.Slider")
 local Dropdown = __require("Components.Dropdown")
 local TextBox = __require("Components.TextBox")
@@ -2349,6 +2656,10 @@ end
 
 function ContentSection:Toggle(config)
     return self:_AddElement(Toggle.new(self._container, config, self._window))
+end
+
+function ContentSection:Checkbox(config)
+    return self:_AddElement(Checkbox.new(self._container, config, self._window))
 end
 
 function ContentSection:Slider(config)
@@ -2865,6 +3176,17 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         )
     )
 
+    local fitDropLabel = Create.FitLabelText(self._label, 14, 10)
+    if fitDropLabel then
+        table.insert(self._connections, fitDropLabel)
+    end
+    if descLabel then
+        local fitDropDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitDropDesc then
+            table.insert(self._connections, fitDropDesc)
+        end
+    end
+
     -- Selected display
     self._display = Create.Instance("Frame", {
         Name = "Display",
@@ -2914,6 +3236,13 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         ZIndex = DropdownLayers.Display or 2,
         Parent = self._display,
     })
+
+    if self._inline then
+        local fitSelected = Create.FitLabelText(self._selectedLabel, 14, 10)
+        if fitSelected then
+            table.insert(self._connections, fitSelected)
+        end
+    end
 
     -- Arrow indicator
     self._arrow = Create.Instance("ImageLabel", {
@@ -3802,12 +4131,14 @@ __modules["Components.DynamicIsland"] = function()
 
 local Create = __require("Utils.Create")
 local Services = __require("Utils.Services")
+local Tween = __require("Utils.Tween")
 local RandomString = __require("Utils.RandomString")
 local SmartAlign = __require("Utils.SmartAlign")
 local Colors = __require("Constants.Colors")
 local Sizes = __require("Constants.Sizes")
 local Fonts = __require("Constants.Fonts")
 local Defaults = __require("Constants.Defaults")
+local Checkbox = __require("Components.Checkbox")
 local Icons = __require("Constants.Icons")
 local Layers = __require("Constants.Layers")
 
@@ -4076,7 +4407,9 @@ function DynamicIsland.new(config: DynamicIslandConfig?)
 
     self._sticky = config.Sticky == true
     self._expanded = false
+    self._drawerMode = "Status"
     self._hovered = false
+    self._controlsHovered = false
     self._dragging = false
     self._indicatorState = config.IndicatorState or "Idle"
     self._sessionId = 0
@@ -4203,8 +4536,10 @@ function DynamicIsland:_ComputeViewportScale(): number
     if viewport.X >= 960 and viewport.Y >= 600 then
         return 1
     end
-    -- Keep clear of Roblox top-left Menu/Chat controls (~180px) and right screen edge
-    local maxVisualW = math.max(180, viewport.X - 240)
+    -- Below 580px (portrait phones / narrow panes), island sits just under CoreGui topbar so full width is available
+    local maxVisualW = if viewport.X < 580
+        then math.max(200, viewport.X - 24)
+        else math.max(180, viewport.X - 240)
     local scaleW = maxVisualW / math.max(1, self._baseWidth)
     local scaleH = (viewport.Y - 40) / 560
     return math.clamp(math.min(1, scaleW, scaleH), 0.48, 0.84)
@@ -4267,12 +4602,13 @@ function DynamicIsland:_GetDefaultPosition(width: number): (number, number)
     local viewport = self:_GetViewportSize()
     local renderedW, _ = self:_GetRenderedSize(width, self._compactHeight)
     local isCompact = viewport.X < 960 or viewport.Y < 600
+    local isNarrowPortrait = viewport.X < 580
     local x = math.round((viewport.X - renderedW) * 0.5)
-    if isCompact then
+    if isCompact and not isNarrowPortrait then
         local safeLeft = math.min(184, math.max(8, viewport.X - renderedW - 12))
         x = math.max(x, safeLeft)
     end
-    local y = if isCompact then 8 else (IslandSizes.TopOffset or 12)
+    local y = if isNarrowPortrait then 64 elseif isCompact then 8 else (IslandSizes.TopOffset or 12)
     return self:_ClampFreePosition(x, y, width, self._compactHeight)
 end
 
@@ -4456,13 +4792,13 @@ function DynamicIsland:_BuildGui()
     })
     Create.Padding(self._topBar, 0, 0, IslandSizes.PaddingX or 12, IslandSizes.PaddingX or 12)
 
-    local rightWidth = if self._showTime then 58 else 0
+    local initialRightW = if self._showTime then 88 else 34
     self._leftRow = Create.Instance("Frame", {
         Name = "LeftRow",
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.fromScale(0, 0.5),
-        Size = UDim2.new(1, -rightWidth, 0, 32),
+        Size = UDim2.new(1, -initialRightW, 0, 32),
         ClipsDescendants = true,
         ZIndex = baseZ + 1,
         Parent = self._topBar,
@@ -4594,19 +4930,17 @@ function DynamicIsland:_BuildGui()
         self:_CreateChip("PingChip", initialPingText, 2, false, nil, self._showPing)
     self._playtimeChip, self._playtimeChipStroke, self._playtimeLabel =
         self:_CreateChip("PlaytimeChip", initialPlaytimeText, 3, false, nil, self._showPlaytime)
-    self._execChip, self._execChipStroke, self._execLabel =
-        self:_CreateChip("ExecutorChip", self._executorName, 4, false, 96, self._showExecutor)
 
-    -- Right divider + local clock
+    -- Right cluster: hairline divider + IRL clock (left of button) + HUD controls button (far right)
     self._rightGroup = Create.Instance("Frame", {
         Name = "RightGroup",
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.fromScale(1, 0.5),
         AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 22),
-        Visible = self._showTime,
-        ZIndex = baseZ + 2,
+        Size = UDim2.fromOffset(0, 26),
+        Visible = true,
+        ZIndex = baseZ + 7,
         Parent = self._topBar,
     })
     local rightLayout = Create.ListLayout(
@@ -4623,8 +4957,9 @@ function DynamicIsland:_BuildGui()
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(1, 14),
+        Visible = self._showTime,
         LayoutOrder = 1,
-        ZIndex = baseZ + 2,
+        ZIndex = baseZ + 7,
         Parent = self._rightGroup,
     })
 
@@ -4638,10 +4973,53 @@ function DynamicIsland:_BuildGui()
         BackgroundTransparency = 1,
         AutomaticSize = Enum.AutomaticSize.X,
         Size = UDim2.fromOffset(0, 20),
+        Visible = self._showTime,
         LayoutOrder = 2,
-        ZIndex = baseZ + 2,
+        ZIndex = baseZ + 7,
         Parent = self._rightGroup,
     })
+
+    self._controlsBtn = Create.Instance("TextButton", {
+        Name = "HudControlsButton",
+        Text = "",
+        AutoButtonColor = false,
+        Active = true,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(24, 24),
+        LayoutOrder = 3,
+        ZIndex = baseZ + 8,
+        Parent = self._rightGroup,
+    })
+
+    self._controlsIcon = Create.Instance("ImageLabel", {
+        Name = "GearIcon",
+        BackgroundTransparency = 1,
+        ImageColor3 = Colors.TextDark,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(14, 14),
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = baseZ + 9,
+        Parent = self._controlsBtn,
+    })
+    Create.ApplyIcon(self._controlsIcon, nil, WindowIcons.Settings or "rbxassetid://11293977610")
+
+    local function syncLeftRowRightMargin()
+        if not self._leftRow or not self._rightGroup then
+            return
+        end
+        local scale = math.max(0.1, self._baseScale or 1)
+        local rightW = math.round(self._rightGroup.AbsoluteSize.X / scale)
+        if rightW > 0 then
+            self._leftRow.Size = UDim2.new(1, -(rightW + 10), 0, 32)
+        end
+    end
+    table.insert(
+        self._connections,
+        self._rightGroup:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncLeftRowRightMargin)
+    )
+    task.defer(syncLeftRowRightMargin)
 
     -- TopBar interactive surface (hover feedback, drag, + click to toggle last/collapse status)
     self._topButton = Create.Instance("TextButton", {
@@ -4655,7 +5033,7 @@ function DynamicIsland:_BuildGui()
         Parent = self._topBar,
     })
 
-    -- Phase 02 & 03: Downward status/info drawer (clipped cleanly; no toggles, no side edit/trash strips)
+    -- Phase 02 & 03: Downward expanding drawer supporting Status telemetry & HUD Controls modes
     self._drawerClip = Create.Instance("Frame", {
         Name = "DrawerClip",
         BackgroundTransparency = 1,
@@ -4696,13 +5074,25 @@ function DynamicIsland:_BuildGui()
     )
     self._drawerLayout = Create.ListLayout(self._drawerContent, 6, Enum.SortOrder.LayoutOrder)
 
+    self._statusPanel = Create.Instance("Frame", {
+        Name = "StatusPanel",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 1,
+        Visible = true,
+        ZIndex = baseZ + 2,
+        Parent = self._drawerContent,
+    })
+    Create.ListLayout(self._statusPanel, 6, Enum.SortOrder.LayoutOrder)
+
     local drawerHeader = Create.Instance("Frame", {
         Name = "DrawerHeader",
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 20),
         LayoutOrder = 1,
         ZIndex = baseZ + 2,
-        Parent = self._drawerContent,
+        Parent = self._statusPanel,
     })
 
     self._drawerTitle = Create.Instance("TextLabel", {
@@ -4798,7 +5188,7 @@ function DynamicIsland:_BuildGui()
         AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = 2,
         ZIndex = baseZ + 2,
-        Parent = self._drawerContent,
+        Parent = self._statusPanel,
     })
 
     self._metricsGlyph = Create.Instance("Frame", {
@@ -4842,6 +5232,215 @@ function DynamicIsland:_BuildGui()
         Parent = metricsRow,
     })
 
+    -- Interactive HUD Quick Controls panel (toggled by the top-right gear button)
+    self._controlsPanel = Create.Instance("Frame", {
+        Name = "HudControlsPanel",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        Visible = false,
+        ZIndex = baseZ + 2,
+        Parent = self._drawerContent,
+    })
+    Create.ListLayout(self._controlsPanel, 8, Enum.SortOrder.LayoutOrder)
+
+    local controlsHeader = Create.Instance("Frame", {
+        Name = "ControlsHeader",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 20),
+        LayoutOrder = 1,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+
+    self._controlsHeaderTitle = Create.Instance("TextLabel", {
+        Name = "ControlsTitle",
+        FontFace = Fonts.Bold,
+        Text = "EXTERNAL HUD CONTROLS",
+        TextColor3 = Colors.Text,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = baseZ + 3,
+        Parent = controlsHeader,
+    })
+
+    local controlsRow1 = Create.Instance("Frame", {
+        Name = "CheckboxesRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, Sizes.Button.Height or 40),
+        LayoutOrder = 2,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+
+    local leftSlot = Create.Instance("Frame", {
+        Name = "LeftSlot",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.5, -4, 1, 0),
+        ZIndex = baseZ + 3,
+        Parent = controlsRow1,
+    })
+    local rightSlot = Create.Instance("Frame", {
+        Name = "RightSlot",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.fromScale(1, 0),
+        Size = UDim2.new(0.5, -4, 1, 0),
+        ZIndex = baseZ + 3,
+        Parent = controlsRow1,
+    })
+
+    local function resolveTracker()
+        local win = self._window or self._dockedWindow
+        if win and type(win.GetTrackerCard) == "function" then
+            return win:GetTrackerCard()
+        end
+        return nil
+    end
+
+    self._trackerCheck = Checkbox.new(leftSlot, {
+        Name = "External Tracker",
+        Default = true,
+        Callback = function(checked)
+            local tracker = resolveTracker()
+            if tracker and type(tracker.SetVisible) == "function" then
+                tracker:SetVisible(checked)
+            end
+            self:_SyncControlsState()
+        end,
+    }, self._window)
+
+    self._dockIslandCheck = Checkbox.new(rightSlot, {
+        Name = "Dock Island",
+        Default = false,
+        Callback = function(checked)
+            local win = self._window or self._dockedWindow
+            if checked then
+                if win then
+                    self:DockTo(win, "Top")
+                end
+            else
+                self:ReturnToTopCenter(true)
+            end
+        end,
+    }, self._window)
+
+    local controlsRow2 = Create.Instance("Frame", {
+        Name = "VisibilityRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, Sizes.Button.Height or 40),
+        LayoutOrder = 3,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+
+    self._islandVisibleCheck = Checkbox.new(controlsRow2, {
+        Name = "Show Island",
+        Default = true,
+        Callback = function(checked)
+            if not checked and self._expanded then
+                self:Collapse()
+            end
+            self:SetVisible(checked)
+        end,
+    }, self._window)
+
+    -- ScreenGui uses ZIndexBehavior.Global, so elevate child components above DynamicIsland's ZIndex
+    local function elevateTreeZIndex(rootObj: Instance?, offset: number)
+        if not rootObj then
+            return
+        end
+        if rootObj:IsA("GuiObject") then
+            rootObj.ZIndex += offset
+        end
+        for _, desc in ipairs(rootObj:GetDescendants()) do
+            if desc:IsA("GuiObject") then
+                desc.ZIndex += offset
+            end
+        end
+    end
+    elevateTreeZIndex(self._trackerCheck and self._trackerCheck._frame, baseZ + 3)
+    elevateTreeZIndex(self._dockIslandCheck and self._dockIslandCheck._frame, baseZ + 3)
+    elevateTreeZIndex(self._islandVisibleCheck and self._islandVisibleCheck._frame, baseZ + 3)
+
+    local dockRow = Create.Instance("Frame", {
+        Name = "TrackerDockRow",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.22,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 34),
+        LayoutOrder = 4,
+        ZIndex = baseZ + 3,
+        Parent = self._controlsPanel,
+    })
+    Create.Corner(dockRow, Sizes.Corner.Medium or 8)
+    self._dockRow = dockRow
+    self._dockRowStroke = Create.Stroke(dockRow, Colors.Border, 0.25, 1)
+    self._dockRowLock = {}
+    Create.Blockable(self._dockRowLock, dockRow)
+    if self._dockRowLock._blocker then
+        self._dockRowLock._blocker.ZIndex = baseZ + 10
+    end
+    if self._dockRowLock._blockerLabel then
+        self._dockRowLock._blockerLabel.ZIndex = baseZ + 11
+    end
+
+    self._dockRowLabel = Create.Instance("TextLabel", {
+        Name = "Label",
+        FontFace = Fonts.Regular,
+        Text = "Tracker Dock",
+        TextColor3 = Colors.Text,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -158, 1, 0),
+        ZIndex = baseZ + 4,
+        Parent = dockRow,
+    })
+
+    local dockPills = Create.Instance("Frame", {
+        Name = "DockOptions",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -6, 0.5, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 24),
+        ZIndex = baseZ + 4,
+        Parent = dockRow,
+    })
+    local dockPillsLayout =
+        Create.ListLayout(dockPills, 4, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
+    dockPillsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    self._dockButtons = {}
+    for i, mode in ipairs({ "Left", "Right", "Float" }) do
+        local pill = Create.Instance("TextButton", {
+            Name = "Dock_" .. mode,
+            FontFace = Fonts.Medium,
+            Text = mode,
+            TextColor3 = Colors.TextDark,
+            TextSize = 11,
+            AutoButtonColor = false,
+            Active = true,
+            BackgroundColor3 = Colors.Canvas or Colors.Background,
+            BackgroundTransparency = 0.08,
+            BorderSizePixel = 0,
+            Size = UDim2.fromOffset(44, 22),
+            LayoutOrder = i,
+            ZIndex = baseZ + 5,
+            Parent = dockPills,
+        })
+        Create.Corner(pill, Sizes.Corner.Small or 6)
+        local pStroke = Create.Stroke(pill, Colors.Border, 0.25, 1)
+        self._dockButtons[mode] = { Button = pill, Stroke = pStroke }
+    end
+
+    self:_BindControlsEvents()
+
     -- Responsive viewport scaling & clamping
     local function handleViewportChange()
         if self._destroyed or not self._island or not self._island.Parent then
@@ -4882,6 +5481,216 @@ function DynamicIsland:_BuildGui()
             self._connections,
             self._parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(handleViewportChange)
         )
+    end
+end
+
+function DynamicIsland:_SyncControlsState()
+    local win = self._window or self._dockedWindow
+    local tracker = if win and type(win.GetTrackerCard) == "function"
+        then win:GetTrackerCard()
+        else nil
+
+    local isTrackerVisible = if tracker and type(tracker.GetVisible) == "function"
+        then tracker:GetVisible()
+        else false
+
+    if self._trackerCheck then
+        self._trackerCheck:SetValue(isTrackerVisible, true)
+    end
+
+    if self._dockIslandCheck then
+        self._dockIslandCheck:SetValue(self._dockedEdge == "Top", true)
+    end
+
+    if self._islandVisibleCheck then
+        self._islandVisibleCheck:SetValue(self:GetVisible(), true)
+    end
+
+    local dockMode = "Float"
+    if tracker and type(tracker.GetDockedEdge) == "function" then
+        dockMode = tracker:GetDockedEdge() or "Float"
+    end
+
+    if self._dockRowLock then
+        if isTrackerVisible then
+            self._dockRowLock:Unblock()
+        else
+            self._dockRowLock:Block("Activate the tracker card option")
+        end
+    end
+
+    if self._dockRow then
+        self._dockRow.BackgroundTransparency = if isTrackerVisible then 0.22 else 0.5
+    end
+    if self._dockRowLabel then
+        self._dockRowLabel.TextColor3 = if isTrackerVisible then Colors.Text else Colors.TextDark
+        self._dockRowLabel.TextTransparency = if isTrackerVisible then 0 else 0.45
+    end
+
+    if self._dockButtons then
+        for mode, entry in pairs(self._dockButtons) do
+            local active = isTrackerVisible and (mode == dockMode)
+            entry.Button.Active = isTrackerVisible
+            entry.Button.TextColor3 = if active then Colors.Text else Colors.TextDark
+            entry.Button.TextTransparency = if isTrackerVisible then 0 else 0.55
+            entry.Button.BackgroundColor3 = if active
+                then (Colors.AccentSurface or Colors.Secondary)
+                else (Colors.Canvas or Colors.Background)
+            entry.Stroke.Color = if active
+                then (Colors.AccentBorder or Colors.Accent)
+                else Colors.Border
+            entry.Stroke.Transparency = if isTrackerVisible then 0.25 else 0.65
+        end
+    end
+end
+
+function DynamicIsland:_BindControlsEvents()
+    local function resolveTracker()
+        local win = self._window or self._dockedWindow
+        if win and type(win.GetTrackerCard) == "function" then
+            return win:GetTrackerCard()
+        end
+        return nil
+    end
+
+    table.insert(
+        self._connections,
+        self._controlsBtn.MouseEnter:Connect(function()
+            self._controlsHovered = true
+            Tween.Create(self._controlsIcon, { ImageColor3 = Colors.Text }, "Fast")
+            if self._controlsBtnStroke then
+                Tween.Create(
+                    self._controlsBtnStroke,
+                    { Color = Colors.AccentBorder or Colors.Border },
+                    "Fast"
+                )
+            end
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        self._controlsBtn.MouseLeave:Connect(function()
+            self._controlsHovered = false
+            local isOpen = self._expanded and self._drawerMode == "Controls"
+            Tween.Create(
+                self._controlsIcon,
+                { ImageColor3 = if isOpen then Colors.Accent else Colors.TextDark },
+                "Fast"
+            )
+            if self._controlsBtnStroke then
+                Tween.Create(self._controlsBtnStroke, {
+                    Color = if isOpen
+                        then (Colors.AccentBorder or Colors.Border)
+                        else Colors.Border,
+                }, "Fast")
+            end
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        self._controlsBtn.MouseButton1Click:Connect(function()
+            self:ToggleControls()
+        end)
+    )
+
+    if self._dockButtons then
+        for mode, entry in pairs(self._dockButtons) do
+            table.insert(
+                self._connections,
+                entry.Button.MouseButton1Click:Connect(function()
+                    local win = self._window or self._dockedWindow
+                    local tracker = resolveTracker()
+                    if
+                        not tracker
+                        or (type(tracker.GetVisible) == "function" and not tracker:GetVisible())
+                    then
+                        return
+                    end
+                    if mode == "Left" then
+                        tracker:DockTo(win, "Left")
+                    elseif mode == "Right" then
+                        tracker:DockTo(win, "Right")
+                    else
+                        tracker:Undock()
+                    end
+                    self:_SyncControlsState()
+                end)
+            )
+        end
+    end
+end
+
+function DynamicIsland:ShowControls()
+    if self._destroyed or not self._island or not self._island.Parent then
+        return
+    end
+
+    self._sessionId += 1
+    local sessionId = self._sessionId
+    if self._countdownThread then
+        pcall(task.cancel, self._countdownThread)
+        self._countdownThread = nil
+    end
+
+    self._drawerMode = "Controls"
+    if self._statusPanel then
+        self._statusPanel.Visible = false
+    end
+    if self._controlsPanel then
+        self._controlsPanel.Visible = true
+    end
+    self:_SyncControlsState()
+
+    if not self._expanded and self._drawerContent then
+        self._drawerContent.Position = UDim2.fromOffset(0, -10)
+    end
+    self._drawerClip.Visible = true
+    self._expanded = true
+    self:SetIndicatorState("Active")
+    if self._controlsIcon then
+        Tween.Create(self._controlsIcon, { ImageColor3 = Colors.Accent }, "Fast")
+    end
+    if self._controlsBtnStroke then
+        Tween.Create(
+            self._controlsBtnStroke,
+            { Color = Colors.AccentBorder or Colors.Border },
+            "Fast"
+        )
+    end
+
+    task.defer(function()
+        if
+            self._destroyed
+            or self._sessionId ~= sessionId
+            or not self._island
+            or not self._island.Parent
+        then
+            return
+        end
+
+        local drawerHeight = self:_MeasureDrawerHeight()
+        local targetWidth = self:_ResolveWidth()
+        local animDuration = self._animationDuration
+        local expandInfo =
+            TweenInfo.new(animDuration, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+
+        self:_TrackTween(
+            self._island,
+            expandInfo,
+            { Size = UDim2.fromOffset(targetWidth, self._compactHeight + drawerHeight) }
+        )
+        self:_TrackTween(self._drawerClip, expandInfo, { Size = UDim2.new(1, 0, 0, drawerHeight) })
+        self:_SetDrawerVisualState(1, math.min(animDuration, 0.24))
+    end)
+end
+
+function DynamicIsland:ToggleControls()
+    if self._expanded and self._drawerMode == "Controls" then
+        self:Collapse()
+    else
+        self:ShowControls()
     end
 end
 
@@ -5407,10 +6216,6 @@ function DynamicIsland:ApplyTheme()
     self._playtimeChipStroke.Color = Colors.Border
     self._playtimeLabel.TextColor3 = Colors.TextDark
 
-    self._execChip.BackgroundColor3 = Colors.Secondary
-    self._execChipStroke.Color = Colors.Border
-    self._execLabel.TextColor3 = Colors.TextDark
-
     self._drawerTitle.TextColor3 = Colors.Text
     self._drawerDetails.TextColor3 = Colors.TextDark
     self._countdownBadge.BackgroundColor3 = Colors.Secondary
@@ -5420,6 +6225,39 @@ function DynamicIsland:ApplyTheme()
     self._countdownRingDot.BackgroundColor3 = Colors.Accent
     self._metricsGlyphStroke.Color = Colors.TextDark
     self._metricsGlyphDot.BackgroundColor3 = Colors.Accent
+
+    if self._controlsBtn then
+        local isOpen = self._expanded and self._drawerMode == "Controls"
+        if self._controlsIcon then
+            self._controlsIcon.ImageColor3 = if isOpen
+                then Colors.Accent
+                elseif self._controlsHovered then Colors.Text
+                else Colors.TextDark
+        end
+    end
+    if self._controlsHeaderTitle then
+        self._controlsHeaderTitle.TextColor3 = Colors.Text
+    end
+    if self._dockRow then
+        self._dockRow.BackgroundColor3 = Colors.Secondary
+        if self._dockRowStroke then
+            self._dockRowStroke.Color = Colors.Border
+        end
+        if self._dockRowLabel then
+            self._dockRowLabel.TextColor3 = Colors.Text
+        end
+        if self._dockRowLock then
+            if self._dockRowLock._blocker then
+                self._dockRowLock._blocker.BackgroundColor3 = Colors.Background
+            end
+            if self._dockRowLock._blockerLabel then
+                self._dockRowLock._blockerLabel.TextColor3 = Colors.Text
+            end
+        end
+    end
+    if self._expanded and self._drawerMode == "Controls" then
+        self:_SyncControlsState()
+    end
 end
 
 function DynamicIsland:_SetDrawerVisualState(visibleFactor: number, duration: number)
@@ -5469,6 +6307,14 @@ end
 function DynamicIsland:_MeasureDrawerHeight(): number
     local topPad = IslandSizes.DrawerTopPadding or 10
     local bottomPad = IslandSizes.DrawerBottomPadding or 12
+    if self._drawerMode == "Controls" then
+        local btnH = Sizes.Button.Height or 40
+        local minControlsH = 20 + 8 + btnH + 8 + btnH + 8 + 34
+        local panelH = if self._controlsPanel and self._controlsPanel.Parent
+            then self._controlsPanel.AbsoluteSize.Y
+            else 0
+        return math.ceil(math.max(panelH, minControlsH)) + topPad + bottomPad + 2
+    end
     local contentY = if self._drawerLayout then self._drawerLayout.AbsoluteContentSize.Y else 0
     if contentY <= 0 then
         return 64
@@ -5533,6 +6379,22 @@ function DynamicIsland:ShowStatus(statusConfig: StatusConfig)
     self._lastStatus = status
     self._sessionId += 1
     local sessionId = self._sessionId
+
+    self._drawerMode = "Status"
+    if self._controlsPanel then
+        self._controlsPanel.Visible = false
+    end
+    if self._statusPanel then
+        self._statusPanel.Visible = true
+    end
+    if self._controlsIcon then
+        self._controlsIcon.ImageColor3 = if self._controlsHovered
+            then Colors.Text
+            else Colors.TextDark
+    end
+    if self._controlsBtnStroke then
+        self._controlsBtnStroke.Color = Colors.Border
+    end
 
     if status.Sticky ~= nil then
         self._sticky = status.Sticky == true
@@ -5603,7 +6465,18 @@ function DynamicIsland:Collapse()
     end
 
     self._expanded = false
+    self._drawerMode = "Status"
     self:SetIndicatorState("Idle")
+    if self._controlsIcon then
+        Tween.Create(
+            self._controlsIcon,
+            { ImageColor3 = if self._controlsHovered then Colors.Text else Colors.TextDark },
+            "Fast"
+        )
+    end
+    if self._controlsBtnStroke then
+        Tween.Create(self._controlsBtnStroke, { Color = Colors.Border }, "Fast")
+    end
 
     local animDuration = self._animationDuration
     self:_SetDrawerVisualState(0, math.min(0.18, animDuration * 0.6))
@@ -5744,11 +6617,11 @@ end
 
 function DynamicIsland:SetShowTime(visible: boolean)
     self._showTime = visible == true
-    if self._rightGroup and self._rightGroup.Parent then
-        self._rightGroup.Visible = self._showTime
+    if self._barDivider2 and self._barDivider2.Parent then
+        self._barDivider2.Visible = self._showTime
     end
-    if self._leftRow and self._leftRow.Parent then
-        self._leftRow.Size = UDim2.new(1, if self._showTime then -58 else 0, 0, 32)
+    if self._timeLabel and self._timeLabel.Parent then
+        self._timeLabel.Visible = self._showTime
     end
 end
 
@@ -5933,9 +6806,24 @@ function DynamicIsland:SetWindow(window: any)
 end
 
 function DynamicIsland:SetVisible(visible: boolean)
+    local isVisible = visible == true
     if self._island and self._island.Parent then
-        self._island.Visible = visible == true
+        self._island.Visible = isVisible
     end
+    if self._islandVisibleCheck then
+        self._islandVisibleCheck:SetValue(isVisible, true)
+    end
+    local win = self._window or self._dockedWindow
+    if win then
+        win._dynamicIslandVisible = isVisible
+        if win._dynamicIslandToggle and type(win._dynamicIslandToggle.SetValue) == "function" then
+            win._dynamicIslandToggle:SetValue(isVisible, true)
+        end
+    end
+end
+
+function DynamicIsland:GetVisible(): boolean
+    return self._island ~= nil and self._island.Visible == true
 end
 
 function DynamicIsland:Configure(updates: DynamicIslandConfig)
@@ -6048,6 +6936,15 @@ function DynamicIsland:Destroy()
     if self._countdownThread then
         pcall(task.cancel, self._countdownThread)
         self._countdownThread = nil
+    end
+
+    if self._trackerCheck and self._trackerCheck.Destroy then
+        self._trackerCheck:Destroy()
+        self._trackerCheck = nil
+    end
+    if self._dockIslandCheck and self._dockIslandCheck.Destroy then
+        self._dockIslandCheck:Destroy()
+        self._dockIslandCheck = nil
     end
 
     if self._pulseTween then
@@ -6314,6 +7211,17 @@ function Keybind.new(parent: Instance, config, window)
         UDim2.new(1, -90, 0, Sizes.Component.DescriptionHeight or 14)
     )
 
+    local fitKbTitle = Create.FitLabelText(self._titleLabel, 14, 10)
+    if fitKbTitle then
+        table.insert(self._connections, fitKbTitle)
+    end
+    if descLabel then
+        local fitKbDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitKbDesc then
+            table.insert(self._connections, fitKbDesc)
+        end
+    end
+
     self._box = Create.Instance("Frame", {
         Name = "KeyBox",
         BackgroundColor3 = Colors.Canvas or Colors.Secondary,
@@ -6360,17 +7268,21 @@ function Keybind.new(parent: Instance, config, window)
 
     self._currentKey = default
     self._listening = false
+    self._onKeyChanged = config.OnKeyChanged
+    self._registerGlobal = config.RegisterGlobal ~= false
 
-    self._id = name
-        .. "_"
-        .. tostring(math.floor(os.clock() * (KeybindDefaults.IdClockScale or 1000)))
-    window:RegisterKeybind(self._id, self._currentKey, function()
-        if self._blocked then
-            return
-        end
+    if self._registerGlobal and window and window.RegisterKeybind then
+        self._id = name
+            .. "_"
+            .. tostring(math.floor(os.clock() * (KeybindDefaults.IdClockScale or 1000)))
+        window:RegisterKeybind(self._id, self._currentKey, function()
+            if self._blocked then
+                return
+            end
 
-        callback()
-    end)
+            callback()
+        end)
+    end
 
     local compactStyle = config.Compact == true
 
@@ -6478,8 +7390,13 @@ function Keybind.new(parent: Instance, config, window)
         if input.UserInputType == Enum.UserInputType.Keyboard then
             self._currentKey = input.KeyCode
             self._listening = false
-            window:UpdateKeybind(self._id, self._currentKey)
+            if self._id and window and window.UpdateKeybind then
+                window:UpdateKeybind(self._id, self._currentKey)
+            end
             refresh()
+            if type(self._onKeyChanged) == "function" then
+                self._onKeyChanged(self._currentKey)
+            end
         end
     end)
 
@@ -6514,10 +7431,15 @@ function Keybind.new(parent: Instance, config, window)
     return self
 end
 
-function Keybind:SetKey(key: Enum.KeyCode)
+function Keybind:SetKey(key: Enum.KeyCode, silent: boolean?)
     self._currentKey = key
-    self._window:UpdateKeybind(self._id, self._currentKey)
+    if self._id and self._window and self._window.UpdateKeybind then
+        self._window:UpdateKeybind(self._id, self._currentKey)
+    end
     self._refresh()
+    if not silent and type(self._onKeyChanged) == "function" then
+        self._onKeyChanged(self._currentKey)
+    end
 end
 
 function Keybind:GetKey(): Enum.KeyCode
@@ -6644,19 +7566,12 @@ end
 
 __modules["Components.Section"] = function()
 local Create = __require("Utils.Create")
-local Tween = __require("Utils.Tween")
-local Colors = __require("Constants.Colors")
-local Fonts = __require("Constants.Fonts")
 local Sizes = __require("Constants.Sizes")
-local Defaults = __require("Constants.Defaults")
-local Icons = __require("Constants.Icons")
 local BaseComponent = __require("Core.BaseComponent")
 
 local Section = {}
 Section.__index = Section
 setmetatable(Section, { __index = BaseComponent })
-local ComponentIcons = Icons.Components or {}
-local CommonDefaults = Defaults.Components and Defaults.Components.Common or {}
 
 function Section.new(window, name: string)
     local self = BaseComponent.new(Section, {
@@ -6677,60 +7592,7 @@ function Section.new(window, name: string)
 
     Create.ListLayout(self._frame, Sizes.Section.LayoutPadding or 2)
 
-    -- Header container (compact rail divider + collapse chevron)
-    local hasTitle = type(name) == "string" and name ~= ""
-    local header = Create.Instance("Frame", {
-        Name = "Header",
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, hasTitle and (Sizes.Section.HeaderHeight or 18) or 0),
-        Visible = hasTitle,
-        LayoutOrder = 0,
-        Parent = self._frame,
-    })
-
-    -- Click area
-    local headerBtn = Create.Instance("TextButton", {
-        Name = "HeaderButton",
-        FontFace = Fonts.Regular,
-        TextColor3 = Colors.TextDark,
-        Text = CommonDefaults.EmptyText or "",
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 1, 0),
-        ZIndex = 2,
-        Parent = header,
-    })
-
-    -- Label (left-aligned with dedicated right margin for the collapse chevron)
-    local label = Create.Instance("TextLabel", {
-        Name = "Label",
-        FontFace = Fonts.SemiBold or Fonts.Medium,
-        TextColor3 = Colors.TextFade,
-        Text = string.upper(tostring(name or "")),
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        Position = UDim2.new(0, 6, 0, 0),
-        TextSize = 8,
-        Size = UDim2.new(1, -21, 1, 0),
-        Parent = header,
-    })
-
-    -- Compact collapse chevron aligned flush on right edge
-    local arrow = Create.Instance("ImageButton", {
-        Name = "Arrow",
-        ImageColor3 = Colors.TextFade,
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -5, 0.5, 0),
-        Size = UDim2.fromOffset(8, 8),
-        Rotation = 0,
-        ZIndex = 3,
-        Parent = header,
-    })
-    Create.ApplyIcon(arrow, nil, ComponentIcons.Arrow)
-    arrow.Visible = hasTitle
-
-    -- Tabs container
+    -- Tabs container (sidebar section header separator removed for clean icon rail)
     self._tabsContainer = Create.Instance("Frame", {
         Name = "Tabs",
         BackgroundTransparency = 1,
@@ -6743,43 +7605,7 @@ function Section.new(window, name: string)
 
     local tabsLayout = Create.ListLayout(self._tabsContainer, Sizes.Section.LayoutPadding or 6)
     tabsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-    Create.Padding(self._tabsContainer, 2, 4, 0, 0)
-
-    local expanded = true
-    local function toggle()
-        expanded = not expanded
-        Tween.Create(arrow, { Rotation = expanded and 0 or -90 }, "Normal")
-        self._tabsContainer.Visible = expanded
-    end
-
-    self:Connect(headerBtn.MouseEnter, function()
-        Tween.Create(label, { TextColor3 = Colors.TextDark }, "Fast")
-        Tween.Create(arrow, { ImageColor3 = Colors.TextDark }, "Fast")
-    end)
-
-    self:Connect(headerBtn.MouseLeave, function()
-        Tween.Create(label, { TextColor3 = Colors.TextFade }, "Fast")
-        Tween.Create(arrow, { ImageColor3 = Colors.TextFade }, "Fast")
-    end)
-
-    self:Connect(headerBtn.MouseButton1Click, toggle)
-    self:Connect(arrow.MouseButton1Click, toggle)
-
-    if hasTitle then
-        self:BindTooltip({
-            Title = tostring(name),
-            Labels = { label },
-            Trigger = headerBtn,
-        })
-    end
-
-    self:OnThemeChanged(function(theme)
-        label.TextColor3 = theme.TextFade
-        arrow.ImageColor3 = theme.TextFade
-    end)
-
-    self._label = label
-    self._arrow = arrow
+    Create.Padding(self._tabsContainer, 2, 2, 0, 0)
 
     return self
 end
@@ -6960,6 +7786,17 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         UDim2.new(0, trackPadding, 0, Sizes.Slider.DescriptionTop or 24),
         UDim2.new(1, -(trackPadding * 2), 0, Sizes.Component.DescriptionHeight or 14)
     )
+
+    local fitSliderLabel = Create.FitLabelText(self._label, 14, 10)
+    if fitSliderLabel then
+        table.insert(self._connections, fitSliderLabel)
+    end
+    if descLabel then
+        local fitSliderDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitSliderDesc then
+            table.insert(self._connections, fitSliderDesc)
+        end
+    end
 
     -- Value display aligned on the right of the header row
     self._valueLabel = Create.Instance("TextLabel", {
@@ -7202,6 +8039,7 @@ local BaseComponent = __require("Core.BaseComponent")
 
 local Button = __require("Components.Button")
 local Toggle = __require("Components.Toggle")
+local Checkbox = __require("Components.Checkbox")
 local Slider = __require("Components.Slider")
 local Dropdown = __require("Components.Dropdown")
 local TextBox = __require("Components.TextBox")
@@ -7934,6 +8772,10 @@ function Tab:CreateSubTab(name: string)
         return addSubEl(Toggle.new(subBody, config, ownerTab._window))
     end
 
+    subTab.Checkbox = function(_self, config)
+        return addSubEl(Checkbox.new(subBody, config, ownerTab._window))
+    end
+
     subTab.Slider = function(_self, config)
         return addSubEl(Slider.new(subBody, config, ownerTab._window))
     end
@@ -8046,6 +8888,10 @@ end
 
 function Tab:Toggle(config)
     return self:_AddElement(Toggle.new(self._content, config, self._window))
+end
+
+function Tab:Checkbox(config)
+    return self:_AddElement(Checkbox.new(self._content, config, self._window))
 end
 
 function Tab:Slider(config)
@@ -8218,6 +9064,17 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
             Sizes.Component.DescriptionHeight or 14
         )
     )
+
+    local fitTbLabel = Create.FitLabelText(self._label, 14, 10)
+    if fitTbLabel then
+        table.insert(self._connections, fitTbLabel)
+    end
+    if descLabel then
+        local fitTbDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitTbDesc then
+            table.insert(self._connections, fitTbDesc)
+        end
+    end
 
     self._icon = Create.Instance("ImageLabel", {
         Name = "Icon",
@@ -8499,6 +9356,10 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
 
     self._enabled = default
     self._callback = callback
+    self._switchWidth = Sizes.Toggle.Width or 36
+    self._switchHeight = Sizes.Toggle.Height or 20
+    self._circleSize = Sizes.Toggle.Circle or 14
+    self._knobPad = knobPadding
 
     -- Label
     self._label = Create.ComponentLabel(
@@ -8520,6 +9381,17 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
             Sizes.Component.DescriptionHeight or 14
         )
     )
+
+    local fitLabelConn = Create.FitLabelText(self._label, 14, 10)
+    if fitLabelConn then
+        table.insert(self._connections, fitLabelConn)
+    end
+    if descLabel then
+        local fitDescConn = Create.FitLabelText(descLabel, 11, 9)
+        if fitDescConn then
+            table.insert(self._connections, fitDescConn)
+        end
+    end
 
     -- Switch background
     self._switchBg = Create.Instance("Frame", {
@@ -8559,6 +9431,49 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Offset = UDim2.fromOffset(0, 1),
         ShowBehindParent = false,
     })
+
+    local function syncCompactLayout()
+        if not self._frame or not self._frame.Parent then
+            return
+        end
+        local absW = self._frame.AbsoluteSize.X
+        if absW <= 0 then
+            return
+        end
+        local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+        local isCompact = logicalW < 215
+        local w = if isCompact
+            then (Sizes.Toggle.CompactWidth or 32)
+            else (Sizes.Toggle.Width or 36)
+        local h = if isCompact
+            then (Sizes.Toggle.CompactHeight or 18)
+            else (Sizes.Toggle.Height or 20)
+        local c = if isCompact
+            then (Sizes.Toggle.CompactCircle or 12)
+            else (Sizes.Toggle.Circle or 14)
+        local rightOff = if isCompact
+            then (Sizes.Toggle.CompactRightOffset or 40)
+            else (Sizes.Toggle.RightOffset or 46)
+        local rightPad = if isCompact
+            then (Sizes.Toggle.CompactLabelRightPadding or 50)
+            else (Sizes.Toggle.LabelRightPadding or 64)
+
+        self._switchWidth = w
+        self._switchHeight = h
+        self._circleSize = c
+        self._switchBg.Size = UDim2.fromOffset(w, h)
+        self._switchBg.Position = UDim2.new(1, -rightOff, 0.5, -math.floor(h * 0.5))
+        self._circle.Size = UDim2.fromOffset(c, c)
+        self._circle.Position = if self._enabled
+            then UDim2.new(0, w - c - self._knobPad, 0.5, 0)
+            else UDim2.new(0, self._knobPad, 0.5, 0)
+        self._label.Size = UDim2.new(1, -rightPad, 0, Sizes.Component.LabelHeight or 20)
+        if descLabel then
+            descLabel.Size = UDim2.new(1, -rightPad, 0, Sizes.Component.DescriptionHeight or 14)
+        end
+    end
+    self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncCompactLayout)
+    task.defer(syncCompactLayout)
 
     -- Click area
     local button = Create.Instance("TextButton", {
@@ -8648,22 +9563,21 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
 end
 
 function Toggle:_UpdateVisual()
+    local swW = self._switchWidth or Sizes.Toggle.Width
+    local cirSize = self._circleSize or Sizes.Toggle.Circle
+    local pad = self._knobPad or Sizes.Toggle.Padding or 3
+
     if self._enabled then
         Tween.Create(self._switchBg, { BackgroundColor3 = Colors.Toggle.Enabled }, "Normal")
         Tween.Create(self._circle, {
             BackgroundColor3 = Colors.Toggle.Circle,
-            Position = UDim2.new(
-                0,
-                Sizes.Toggle.Width - Sizes.Toggle.Circle - (Sizes.Toggle.Padding or 4),
-                0.5,
-                0
-            ),
+            Position = UDim2.new(0, swW - cirSize - pad, 0.5, 0),
         }, "Normal")
     else
         Tween.Create(self._switchBg, { BackgroundColor3 = Colors.Toggle.Disabled }, "Normal")
         Tween.Create(self._circle, {
             BackgroundColor3 = Color3.fromRGB(165, 165, 165),
-            Position = UDim2.new(0, Sizes.Toggle.Padding or 4, 0.5, 0),
+            Position = UDim2.new(0, pad, 0.5, 0),
         }, "Normal")
     end
 end
@@ -10039,6 +10953,9 @@ function TrackerCard:DockTo(targetWindow: any?, edge: TrackerDockEdge?, instant:
     if not self._isExternal then
         return false
     end
+    if self._frame and self._frame.Parent and not self._frame.Visible then
+        return false
+    end
 
     local win = targetWindow or self._window
     local resolvedEdge: TrackerDockEdge = normalizeSideDockEdge(edge) or "Right"
@@ -10175,6 +11092,10 @@ function TrackerCard:SetVisible(visible: boolean)
     if self._frame and self._frame.Parent then
         self._frame.Visible = visible == true
     end
+end
+
+function TrackerCard:GetVisible(): boolean
+    return self._frame ~= nil and self._frame.Parent ~= nil and self._frame.Visible == true
 end
 
 function TrackerCard:_RenderFooter()
@@ -10873,6 +11794,10 @@ local Defaults = {
             Title = "Paragraph",
             Content = "Description text here.",
         },
+        Checkbox = {
+            Name = "Checkbox",
+            Checked = false,
+        },
         Image = {
             AspectRatio = "16:9",
         },
@@ -11122,6 +12047,18 @@ local Sizes = {
         RightOffset = 46,
         VerticalOffset = 10,
         LabelRightPadding = 64,
+        CompactWidth = 32,
+        CompactHeight = 18,
+        CompactCircle = 12,
+        CompactRightOffset = 40,
+        CompactLabelRightPadding = 50,
+    },
+
+    -- Checkbox dimensions
+    Checkbox = {
+        Size = 18,
+        RightOffset = 28,
+        LabelRightPadding = 40,
     },
 
     -- Button dimensions
@@ -11197,7 +12134,7 @@ local Sizes = {
 
     Section = {
         FrameRightPadding = 0,
-        HeaderHeight = 18,
+        HeaderHeight = 0,
         LayoutPadding = 6,
         LabelLeft = 4,
         LabelRightPadding = 8,
@@ -12778,7 +13715,9 @@ local ConfigDefaults = Defaults.Config or {}
 local NotificationDefaults = Defaults.Notification or {}
 local MessageDefaults = Defaults.Messages or {}
 local CommonDefaults = Defaults.Components and Defaults.Components.Common or {}
+local ConfigUIDefaults = (Defaults.Components and Defaults.Components.ConfigUI) or {}
 local WindowIcons = Icons.Window or {}
+local ComponentIcons = Icons.Components or {}
 local NotificationIcons = Icons.Notification or {}
 local WindowLayers = Layers.Window or {}
 local WindowChromeSizes = Sizes.WindowChrome or {}
@@ -12953,6 +13892,12 @@ function Window.new(config: WindowConfig?)
     self._configFolder = SanitizeConfigName(config.ConfigFolder or self._title)
     self._visible = true
     self._minimized = false
+    self._settingsOpen = false
+    self._settingsHovered = false
+    self._previousTabBeforeSettings = nil
+    self._settingsPage = nil
+    self._settingsElements = {}
+    self._dashboardTab = nil
     self._minimizedChangedEvent = Instance.new("BindableEvent")
     self._sections = {}
     self._keybinds = {}
@@ -12976,6 +13921,8 @@ function Window.new(config: WindowConfig?)
     self:_LoadAutoLoadState()
 
     self:_CreateGui()
+    self:_CreateDashboardTab()
+    self:_CreateSettingsPage()
     self:_SetupKeybinds()
 
     if Device.IsMobile() then
@@ -12987,6 +13934,10 @@ function Window.new(config: WindowConfig?)
 
     if self._autoLoad then
         self:ApplyAutoLoad()
+    end
+
+    if self._dashboardTab then
+        self:SelectTab(self._dashboardTab)
     end
 
     return self
@@ -13418,7 +14369,7 @@ function Window:_CreateWindowControls()
         controlFrameRightInset + (controlButtonWidth + controlFrameGap) * 2
     )
 
-    -- Settings icon button (matches top-right gear icon in reference)
+    -- Settings icon button (opens fixed built-in UI Settings panel in content canvas)
     local settingsBtn = Create.Instance("ImageLabel", {
         Name = "SettingsIcon",
         ImageColor3 = Colors.TextDark,
@@ -13430,6 +14381,8 @@ function Window:_CreateWindowControls()
         Parent = settingsControlFrame,
     })
     Create.ApplyIcon(settingsBtn, WindowIcons.Settings)
+    self._settingsBtn = settingsBtn
+    self._settingsControlFrame = settingsControlFrame
 
     local settingsClick = Create.Instance("TextButton", {
         Name = "ClickArea",
@@ -13441,27 +14394,25 @@ function Window:_CreateWindowControls()
     })
 
     settingsClick.MouseButton1Click:Connect(function()
-        if type(self._onSettings) == "function" then
-            self._onSettings()
-        elseif type(self._onHelp) == "function" then
-            self._onHelp()
-        else
-            self:Notify({
-                Title = "Settings",
-                Description = "Press " .. self._toggleKey.Name .. " to toggle the window.",
-                Duration = 2,
-            })
-        end
+        self:ToggleSettings()
     end)
 
     settingsClick.MouseEnter:Connect(function()
-        Tween.Create(settingsBtn, { ImageColor3 = Colors.Text }, "Fast")
+        self._settingsHovered = true
+        Tween.Create(settingsBtn, {
+            ImageColor3 = if self._settingsOpen then Colors.Accent else Colors.Text,
+        }, "Fast")
         Tween.Create(settingsControlFrame, { BackgroundTransparency = 0.55 }, "Fast")
     end)
 
     settingsClick.MouseLeave:Connect(function()
-        Tween.Create(settingsBtn, { ImageColor3 = Colors.TextDark }, "Fast")
-        Tween.Create(settingsControlFrame, { BackgroundTransparency = 1 }, "Fast")
+        self._settingsHovered = false
+        Tween.Create(settingsBtn, {
+            ImageColor3 = if self._settingsOpen then Colors.Accent else Colors.TextDark,
+        }, "Fast")
+        Tween.Create(settingsControlFrame, {
+            BackgroundTransparency = if self._settingsOpen then 0.55 else 1,
+        }, "Fast")
     end)
 
     -- Minimize button
@@ -14447,8 +15398,14 @@ function Window:CreateDynamicIsland(config: DynamicIsland.DynamicIslandConfig?)
     resolvedConfig.Parent = resolvedConfig.Parent or self._screenGui
     resolvedConfig.Title = resolvedConfig.Title or self._title
     resolvedConfig.Icon = resolvedConfig.Icon or self._logo
+    if resolvedConfig.Visible == nil and self._dynamicIslandVisible ~= nil then
+        resolvedConfig.Visible = self._dynamicIslandVisible
+    end
 
     self._dynamicIsland = DynamicIsland.new(resolvedConfig)
+    if self._dynamicIslandToggle and type(self._dynamicIslandToggle.SetValue) == "function" then
+        self._dynamicIslandToggle:SetValue(self._dynamicIsland:GetVisible())
+    end
     return self._dynamicIsland
 end
 
@@ -14498,6 +15455,814 @@ end
     @param name string - Section name
     @return Section - Section instance
 ]]
+function Window:_SyncSettingsButtonVisual()
+    if self._settingsBtn and self._settingsBtn.Parent then
+        Tween.Create(self._settingsBtn, {
+            ImageColor3 = if self._settingsOpen
+                then Colors.Accent
+                elseif self._settingsHovered then Colors.Text
+                else Colors.TextDark,
+        }, "Fast")
+    end
+    if self._settingsControlFrame and self._settingsControlFrame.Parent then
+        Tween.Create(self._settingsControlFrame, {
+            BackgroundTransparency = if self._settingsOpen or self._settingsHovered
+                then 0.55
+                else 1,
+        }, "Fast")
+    end
+end
+
+function Window:_CreateDashboardTab()
+    local Section = __require("Components.Section")
+    local dashSection = Section.new(self, "")
+    table.insert(self._sections, dashSection)
+
+    local dashTab = dashSection:CreateTab(
+        "Dashboard",
+        WindowIcons.MobileToggle or "rbxassetid://112235310154264"
+    )
+    local dashRoot = dashTab._content
+
+    local function detectExecutorName(): string
+        for _, fnName in ipairs({ "identifyexecutor", "getexecutorname" }) do
+            local fn = safeGet(fnName)
+            if fn then
+                local ok, res = pcall(fn)
+                if ok and type(res) == "string" and res ~= "" then
+                    return res
+                end
+            end
+        end
+        return if Services.RunService:IsStudio() then "Studio" else "Roblox"
+    end
+
+    local function formatClockHms(totalSeconds: number): string
+        local clamped = math.max(0, math.floor(totalSeconds))
+        local hrs = math.floor(clamped / 3600)
+        local mins = math.floor((clamped % 3600) / 60)
+        local secs = clamped % 60
+        return string.format("%02dh %02dm %02ds", hrs, mins, secs)
+    end
+
+    local localPlayer = Services.Players.LocalPlayer
+    local executorName = detectExecutorName()
+    local initialGameName = if game.PlaceId > 0
+        then ("Place #" .. tostring(game.PlaceId))
+        else "Place1 (Studio)"
+
+    -- 1. Hero Welcome Banner
+    local heroWrapper = Create.Instance("Frame", {
+        Name = "HubWelcomeWrapper",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 174),
+        ClipsDescendants = false,
+        Parent = dashRoot,
+    })
+
+    local heroCard = Create.Instance("Frame", {
+        Name = "HubWelcomeCard",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 26),
+        Size = UDim2.new(1, 0, 0, 148),
+        ClipsDescendants = false,
+        Parent = heroWrapper,
+    })
+    Create.Corner(heroCard, Sizes.Corner.Window or 14)
+    local heroStroke = Create.Stroke(heroCard, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Gradient(heroStroke, {
+        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
+        Rotation = 90,
+    })
+    Create.Shadow(heroCard, {
+        Transparency = 0.42,
+        BlurRadius = 12,
+        Offset = UDim2.fromOffset(0, 4),
+        ShowBehindParent = false,
+    })
+
+    local heroGlowClip = Create.Instance("Frame", {
+        Name = "HeroGlowClip",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ClipsDescendants = true,
+        ZIndex = 1,
+        Parent = heroCard,
+    })
+    Create.Corner(heroGlowClip, Sizes.Corner.Window or 14)
+
+    local heroAmbientWash = Create.Instance("Frame", {
+        Name = "AmbientWash",
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 1,
+        Parent = heroGlowClip,
+    })
+    Create.Corner(heroAmbientWash, Sizes.Corner.Window or 14)
+    Create.Instance("UIGradient", {
+        Color = ColorSequence.new(Color3.fromRGB(220, 228, 240), Color3.fromRGB(255, 255, 255)),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(0.38, 0.99),
+            NumberSequenceKeypoint.new(0.62, 0.95),
+            NumberSequenceKeypoint.new(0.82, 0.89),
+            NumberSequenceKeypoint.new(1, 0.94),
+        }),
+        Rotation = 0,
+        Parent = heroAmbientWash,
+    })
+
+    local playerAvatarImg = Create.Instance("ImageLabel", {
+        Name = "PlayerAvatar",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -14, 1, -1),
+        Size = UDim2.fromOffset(180, 180),
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 4,
+        Parent = heroCard,
+    })
+
+    if localPlayer then
+        task.spawn(function()
+            local ok, thumb = pcall(function()
+                return Services.Players:GetUserThumbnailAsync(
+                    localPlayer.UserId,
+                    Enum.ThumbnailType.AvatarBust,
+                    Enum.ThumbnailSize.Size420x420
+                )
+            end)
+            if ok and thumb and thumb ~= "" and playerAvatarImg.Parent then
+                playerAvatarImg.Image = thumb
+            end
+        end)
+    end
+
+    local displayName = if localPlayer and localPlayer.DisplayName ~= ""
+        then localPlayer.DisplayName
+        elseif localPlayer then localPlayer.Name
+        else "Player"
+    local userIdText = if localPlayer then tostring(localPlayer.UserId) else "0"
+    local accountAgeText = if localPlayer then (tostring(localPlayer.AccountAge) .. "d") else "0d"
+
+    local heroLeft = Create.Instance("Frame", {
+        Name = "HeroContent",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(22, 16),
+        Size = UDim2.new(1, -214, 1, -32),
+        ZIndex = 3,
+        Parent = heroCard,
+    })
+
+    local heroGameNameLbl = Create.Instance("TextLabel", {
+        Name = "HeroGameName",
+        FontFace = Fonts.Medium,
+        Text = initialGameName,
+        TextColor3 = Colors.TextDark,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 0, 18),
+        Parent = heroLeft,
+    })
+
+    local welcomeTitleLbl = Create.Instance("TextLabel", {
+        Name = "WelcomeHubTitle",
+        FontFace = Fonts.Bold,
+        Text = "Welcome to Acrylic Hub,\n" .. displayName,
+        TextColor3 = Colors.Text,
+        TextSize = 21,
+        LineHeight = 1.12,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 26),
+        Size = UDim2.new(1, 0, 0, 52),
+        Parent = heroLeft,
+    })
+
+    local heroBottomRow = Create.Instance("Frame", {
+        Name = "HeroBottomRow",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0, 1),
+        Position = UDim2.new(0, 0, 1, 0),
+        Size = UDim2.new(1, 0, 0, 28),
+        Parent = heroLeft,
+    })
+    local heroBottomLayout = Create.ListLayout(
+        heroBottomRow,
+        10,
+        Enum.SortOrder.LayoutOrder,
+        Enum.FillDirection.Horizontal
+    )
+    heroBottomLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local welcomeMetaLbl = Create.Instance("TextLabel", {
+        Name = "PlayerMeta",
+        FontFace = Fonts.Regular,
+        Text = "ID: " .. userIdText .. "  •  Account: " .. accountAgeText,
+        TextColor3 = Colors.TextDark,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 28),
+        LayoutOrder = 1,
+        Parent = heroBottomRow,
+    })
+
+    -- 2. Current Game & Server Info Row
+    local envRow = Create.Instance("Frame", {
+        Name = "EnvironmentRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 84),
+        Parent = dashRoot,
+    })
+
+    local gameCard = Create.Instance("Frame", {
+        Name = "ExperienceCard",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        Size = UDim2.new(0.52, -5, 1, 0),
+        Parent = envRow,
+    })
+    Create.Corner(gameCard, Sizes.Corner.Window or 14)
+    local gameCardStroke = Create.Stroke(gameCard, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Shadow(gameCard, {
+        Transparency = 0.42,
+        BlurRadius = 10,
+        Offset = UDim2.fromOffset(0, 3),
+        ShowBehindParent = false,
+    })
+    Create.Padding(gameCard, 12, 12, 14, 14)
+
+    local gameThumbFrame = Create.Instance("Frame", {
+        Name = "GameThumbBox",
+        BackgroundColor3 = Colors.Secondary,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 0, 0.5, 0),
+        Size = UDim2.fromOffset(58, 58),
+        ClipsDescendants = true,
+        Parent = gameCard,
+    })
+    Create.Corner(gameThumbFrame, Sizes.Corner.Large or 10)
+    local gameThumbStroke = Create.Stroke(gameThumbFrame, Colors.Border, 0.15, 1)
+
+    local gameThumbImg = Create.Instance("ImageLabel", {
+        Name = "GameIcon",
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        ScaleType = Enum.ScaleType.Crop,
+        Image = self._logo or "rbxassetid://94586681223401",
+        Parent = gameThumbFrame,
+    })
+
+    Create.Instance("TextLabel", {
+        Name = "Caption",
+        FontFace = Fonts.Medium,
+        Text = "CURRENT EXPERIENCE",
+        TextColor3 = Colors.TextFade,
+        TextSize = 9,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(70, 5),
+        Size = UDim2.new(1, -70, 0, 13),
+        Parent = gameCard,
+    })
+
+    local expTitle = Create.Instance("TextLabel", {
+        Name = "GameName",
+        FontFace = Fonts.Bold,
+        Text = initialGameName,
+        TextColor3 = Colors.Text,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(70, 20),
+        Size = UDim2.new(1, -70, 0, 19),
+        Parent = gameCard,
+    })
+
+    local expMeta = Create.Instance("TextLabel", {
+        Name = "GameMeta",
+        FontFace = Fonts.Light,
+        Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  Roblox Studio",
+        TextColor3 = Colors.TextDark,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(70, 41),
+        Size = UDim2.new(1, -70, 0, 15),
+        Parent = gameCard,
+    })
+
+    if game.PlaceId > 0 then
+        gameThumbImg.Image = "rbxthumb://type=GameIcon&id="
+            .. tostring(game.PlaceId)
+            .. "&w=150&h=150"
+        task.spawn(function()
+            local ok, info = pcall(function()
+                return game:GetService("MarketplaceService"):GetProductInfoAsync(game.PlaceId)
+            end)
+            if ok and type(info) == "table" then
+                if info.Name then
+                    local resolvedName = tostring(info.Name)
+                    if expTitle.Parent then
+                        expTitle.Text = resolvedName
+                    end
+                    if heroGameNameLbl.Parent then
+                        heroGameNameLbl.Text = resolvedName
+                    end
+                end
+                if expMeta.Parent then
+                    local creator = if info.Creator and info.Creator.Name
+                        then tostring(info.Creator.Name)
+                        else "Unknown"
+                    expMeta.Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  " .. creator
+                end
+            end
+        end)
+    end
+
+    local serverCard = Create.Instance("Frame", {
+        Name = "ServerCard",
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.fromScale(1, 0),
+        Size = UDim2.new(0.48, -5, 1, 0),
+        Parent = envRow,
+    })
+    Create.Corner(serverCard, Sizes.Corner.Window or 14)
+    local serverCardStroke = Create.Stroke(serverCard, Colors.Border, 0.15, 1, {
+        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+        LineJoinMode = Enum.LineJoinMode.Round,
+    })
+    Create.Shadow(serverCard, {
+        Transparency = 0.42,
+        BlurRadius = 10,
+        Offset = UDim2.fromOffset(0, 3),
+        ShowBehindParent = false,
+    })
+    Create.Padding(serverCard, 8, 8, 14, 14)
+
+    local function buildServerStatRow(
+        order: number,
+        labelTxt: string,
+        initialVal: string,
+        showDivider: boolean
+    ): TextLabel
+        local row = Create.Instance("Frame", {
+            Name = "Row_" .. tostring(order),
+            BackgroundTransparency = 1,
+            Position = UDim2.new(0, 0, 0, (order - 1) * 23),
+            Size = UDim2.new(1, 0, 0, 22),
+            Parent = serverCard,
+        })
+
+        Create.Instance("TextLabel", {
+            Name = "Key",
+            FontFace = Fonts.Medium,
+            Text = labelTxt,
+            TextColor3 = Colors.TextDark,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0.48, 0, 1, 0),
+            Parent = row,
+        })
+
+        local valLbl = Create.Instance("TextLabel", {
+            Name = "Value",
+            FontFace = Fonts.Bold,
+            Text = initialVal,
+            TextColor3 = Colors.Text,
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.fromScale(1, 0),
+            Size = UDim2.new(0.52, 0, 1, 0),
+            Parent = row,
+        })
+
+        if showDivider then
+            Create.Instance("Frame", {
+                Name = "Divider",
+                BackgroundColor3 = Colors.Border,
+                BackgroundTransparency = 0.3,
+                BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 1, -1),
+                Size = UDim2.new(1, 0, 0, 1),
+                Parent = row,
+            })
+        end
+
+        return valLbl
+    end
+
+    local shortJob = if game.JobId ~= "" then string.sub(game.JobId, 1, 8) else "Local"
+    local playersValLbl = buildServerStatRow(
+        1,
+        "Players Online",
+        tostring(#Services.Players:GetPlayers()) .. " / " .. tostring(Services.Players.MaxPlayers),
+        true
+    )
+    local uptimeValLbl =
+        buildServerStatRow(2, "Server Uptime", formatClockHms(workspace.DistributedGameTime), true)
+    local serverInfoValLbl = buildServerStatRow(
+        3,
+        "Server / Client",
+        "#" .. shortJob .. "  •  " .. executorName,
+        false
+    )
+
+    local function refreshPlayerCount()
+        if playersValLbl and playersValLbl.Parent then
+            playersValLbl.Text = tostring(#Services.Players:GetPlayers())
+                .. " / "
+                .. tostring(Services.Players.MaxPlayers)
+        end
+    end
+    table.insert(self._connections, Services.Players.PlayerAdded:Connect(refreshPlayerCount))
+    table.insert(self._connections, Services.Players.PlayerRemoving:Connect(refreshPlayerCount))
+
+    task.spawn(function()
+        while not self._destroyed and uptimeValLbl and uptimeValLbl.Parent do
+            uptimeValLbl.Text = formatClockHms(workspace.DistributedGameTime)
+            task.wait(1)
+        end
+    end)
+
+    if type(Colors.OnThemeChanged) == "function" then
+        table.insert(
+            self._connections,
+            Colors:OnThemeChanged(function()
+                if heroCard and heroCard.Parent then
+                    heroCard.BackgroundColor3 = Colors.Background
+                    heroStroke.Color = Colors.Border
+                    heroGameNameLbl.TextColor3 = Colors.TextDark
+                    welcomeTitleLbl.TextColor3 = Colors.Text
+                    welcomeMetaLbl.TextColor3 = Colors.TextDark
+                end
+                if gameCard and gameCard.Parent then
+                    gameCard.BackgroundColor3 = Colors.Background
+                    gameCardStroke.Color = Colors.Border
+                    gameThumbFrame.BackgroundColor3 = Colors.Secondary
+                    gameThumbStroke.Color = Colors.Border
+                    expTitle.TextColor3 = Colors.Text
+                    expMeta.TextColor3 = Colors.TextDark
+                end
+                if serverCard and serverCard.Parent then
+                    serverCard.BackgroundColor3 = Colors.Background
+                    serverCardStroke.Color = Colors.Border
+                    playersValLbl.TextColor3 = Colors.Text
+                    uptimeValLbl.TextColor3 = Colors.Text
+                    serverInfoValLbl.TextColor3 = Colors.Text
+                end
+            end)
+        )
+    end
+
+    -- Lock Dashboard so user scripts cannot mutate or append sections/elements
+    local function lockImmutable()
+        warn("[AcrylicUI] Dashboard is built-in and immutable.")
+        return nil
+    end
+    for _, methodName in ipairs({
+        "CreateSection",
+        "CreateRow",
+        "CreateColumns",
+        "CreateCardRow",
+        "ItemRow",
+        "SectionHeader",
+        "StatusCard",
+        "TrackerCard",
+        "Button",
+        "Toggle",
+        "Checkbox",
+        "Slider",
+        "Dropdown",
+        "Keybind",
+        "ColorPicker",
+        "TextBox",
+        "Paragraph",
+        "CreateSubTab",
+        "CreateConfigSection",
+        "CreateSabotageSection",
+        "GetContent",
+    }) do
+        dashTab[methodName] = lockImmutable
+    end
+
+    self._dashboardTab = dashTab
+    return dashTab
+end
+
+function Window:GetDashboardTab()
+    return self._dashboardTab
+end
+
+function Window:_CreateSettingsPage()
+    local ContentSection = __require("Components.ContentSection")
+
+    local settingsFrame = Create.Instance("Frame", {
+        Name = "BuiltInSettings_Content",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Visible = false,
+        Parent = self._contentContainer,
+    })
+    Create.ListLayout(settingsFrame, Sizes.Tab.ContentPadding or 10)
+
+    local hostProxy = {
+        _content = settingsFrame,
+        _window = self,
+    }
+    local function trackSettingEl(el)
+        table.insert(self._settingsElements, el)
+        return el
+    end
+
+    -- 1. Interface & Window Keybind + Unload
+    local uiSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 1: UI Settings"))
+    local uiRow = uiSection:CreateRow({ 0.55, 0.45 })
+
+    uiRow:Keybind({
+        Name = "Toggle UI Keybind",
+        Description = "Show or hide the window",
+        Default = self._toggleKey,
+        RegisterGlobal = false,
+        OnKeyChanged = function(newKey)
+            self:SetToggleKey(newKey)
+            self:Notify({
+                Title = "Keybind Updated",
+                Description = "Window toggle key set to " .. newKey.Name,
+                Duration = 2,
+            })
+        end,
+    })
+
+    uiRow:Button({
+        Name = "Unload UI",
+        Description = "Destroy and close everything",
+        Variant = "Primary",
+        Icon = WindowIcons.Close or "rbxassetid://119943770201674",
+        Callback = function()
+            self:Destroy()
+        end,
+    })
+
+    self._dynamicIslandToggle = uiSection:Toggle({
+        Name = "Dynamic Island",
+        Description = "Show or hide the Dynamic Island HUD",
+        Default = if self._dynamicIsland
+            then self._dynamicIsland:GetVisible()
+            elseif self._dynamicIslandVisible ~= nil then self._dynamicIslandVisible
+            else true,
+        Callback = function(enabled)
+            self._dynamicIslandVisible = enabled == true
+            if self._dynamicIsland and type(self._dynamicIsland.SetVisible) == "function" then
+                self._dynamicIsland:SetVisible(enabled == true)
+            end
+        end,
+    })
+
+    -- 2. Theme Area
+    local themeSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 2: Theme & Accent"))
+    local themeRow = themeSection:CreateRow({ 0.5, 0.5 })
+
+    local PRESETS = {
+        Monochrome = Color3.fromRGB(255, 255, 255),
+        Crimson = Color3.fromRGB(239, 68, 68),
+        ["Ocean Blue"] = Color3.fromRGB(59, 130, 246),
+        Emerald = Color3.fromRGB(34, 197, 94),
+        Violet = Color3.fromRGB(168, 85, 247),
+        Amber = Color3.fromRGB(245, 158, 11),
+    }
+
+    local accentPicker
+    local themePresetDropdown
+
+    themePresetDropdown = themeRow:Dropdown({
+        Name = "Theme Preset",
+        Inline = true,
+        Options = { "Monochrome", "Crimson", "Ocean Blue", "Emerald", "Violet", "Amber" },
+        Default = "Monochrome",
+        Callback = function(selected)
+            if type(selected) ~= "string" then
+                return
+            end
+            if selected == "Monochrome" then
+                Colors:ResetTheme()
+            elseif PRESETS[selected] then
+                Colors:SetTheme({ Accent = PRESETS[selected] })
+            end
+            if accentPicker and PRESETS[selected] then
+                accentPicker:SetColor(PRESETS[selected], true)
+            end
+        end,
+    })
+
+    accentPicker = themeRow:ColorPicker({
+        Name = "Accent Color",
+        Default = Colors.Accent or Color3.fromRGB(255, 255, 255),
+        Callback = function(color)
+            Colors:SetTheme({ Accent = color })
+        end,
+    })
+
+    themeSection:Button({
+        Name = "Reset Theme to Default",
+        Icon = ComponentIcons.Refresh or "rbxassetid://10723356507",
+        Callback = function()
+            Colors:ResetTheme()
+            themePresetDropdown:SetValue("Monochrome", true)
+            accentPicker:SetColor(Color3.fromRGB(255, 255, 255), true)
+            self:Notify({
+                Title = "Theme Reset",
+                Description = "Restored factory monochrome palette.",
+                Duration = 2,
+            })
+        end,
+    })
+
+    -- 3. Immutable Full Configuration Manager
+    local configSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 3: Configuration"))
+    local function getConfigOptions()
+        local configs = self:GetConfigs()
+        if #configs == 0 then
+            return { CONFIG_DEFAULT_NAME }
+        end
+        return configs
+    end
+
+    local configNameRow = configSection:CreateRow({ 0.5, 0.5 })
+    local configNameBox = configNameRow:TextBox({
+        Name = ConfigUIDefaults.ConfigName or "Config Name",
+        Default = self._currentConfig,
+        Placeholder = ConfigUIDefaults.ConfigPlaceholder or "Enter config name...",
+        Callback = function(text)
+            self._currentConfig = text
+        end,
+    })
+
+    local configDropdown = configNameRow:Dropdown({
+        Name = ConfigUIDefaults.SelectConfig or "Select Config",
+        Options = getConfigOptions(),
+        Default = self._currentConfig,
+        Callback = function(selected)
+            if type(selected) == "string" then
+                configNameBox:SetText(selected)
+                self._currentConfig = selected
+            end
+        end,
+    })
+
+    local actionRow1 = configSection:CreateRow({ 0.5, 0.5 })
+    actionRow1:Button({
+        Name = ConfigUIDefaults.SaveConfig or "Save Config",
+        Callback = function()
+            local configName = configNameBox:GetText()
+            if configName ~= "" and self:SaveConfig(configName) then
+                configDropdown:Refresh(getConfigOptions())
+            end
+        end,
+    })
+    actionRow1:Button({
+        Name = ConfigUIDefaults.LoadConfig or "Load Config",
+        Callback = function()
+            local configName = configNameBox:GetText()
+            if configName ~= "" then
+                self:LoadConfig(configName)
+            end
+        end,
+    })
+
+    local actionRow2 = configSection:CreateRow({ 0.5, 0.5 })
+    actionRow2:Button({
+        Name = ConfigUIDefaults.DeleteConfig or "Delete Config",
+        Callback = function()
+            local configName = configNameBox:GetText()
+            if configName ~= "" and self:DeleteConfig(configName) then
+                configDropdown:Refresh(getConfigOptions())
+            end
+        end,
+    })
+    actionRow2:Button({
+        Name = ConfigUIDefaults.RefreshConfigs or "Refresh Configs",
+        Callback = function()
+            configDropdown:Refresh(getConfigOptions())
+            self:Notify({
+                Title = MessageDefaults.ConfigsRefreshedTitle or "Configs Refreshed",
+                Description = MessageDefaults.ConfigsRefreshedDescription or "Config list updated",
+                Duration = NotificationDefaults.SuccessDuration or 2,
+                Icon = NotificationIcons.Config
+                    or ComponentIcons.Config
+                    or "rbxassetid://10723356507",
+            })
+        end,
+    })
+
+    local autoRow = configSection:CreateRow({ 0.5, 0.5 })
+    autoRow:Toggle({
+        Name = ConfigUIDefaults.AutoSave or "Auto Save",
+        Default = false,
+        Callback = function(enabled)
+            self:SetAutoSave(enabled)
+        end,
+    })
+    local autoLoadToggle
+    autoLoadToggle = autoRow:Toggle({
+        Name = ConfigUIDefaults.AutoLoad or "Auto Load",
+        Default = self:GetAutoLoad(),
+        Callback = function(enabled)
+            if not self:SetAutoLoad(enabled) then
+                autoLoadToggle:SetValue(not enabled, true)
+            end
+        end,
+    })
+
+    self._settingsPage = settingsFrame
+    return settingsFrame
+end
+
+function Window:OpenSettings()
+    if self._destroyed or not self._settingsPage then
+        return
+    end
+
+    if self._currentTab then
+        self._previousTabBeforeSettings = self._currentTab
+        self._currentTab:Deselect()
+        self._currentTab = nil
+    end
+
+    if self._contentContainer then
+        self._contentContainer.CanvasPosition = Vector2.zero
+    end
+
+    self._settingsOpen = true
+    self._settingsPage.Visible = true
+    self:_SyncSettingsButtonVisual()
+
+    if self._searchBox and self._searchBox.Text ~= "" then
+        self:_ApplySearchFilter(self._searchBox.Text)
+    end
+end
+
+function Window:CloseSettings()
+    if not self._settingsOpen then
+        return
+    end
+
+    self._settingsOpen = false
+    if self._settingsPage then
+        self._settingsPage.Visible = false
+    end
+    self:_SyncSettingsButtonVisual()
+
+    local restoreTab = self._previousTabBeforeSettings or self._dashboardTab
+    if restoreTab then
+        self:SelectTab(restoreTab)
+    end
+end
+
+function Window:ToggleSettings()
+    if self._settingsOpen then
+        self:CloseSettings()
+    else
+        self:OpenSettings()
+    end
+end
+
 function Window:CreateSection(name: string)
     local Section = __require("Components.Section")
     local section = Section.new(self, name)
@@ -14519,7 +16284,7 @@ end
     @param tab Tab - The tab to select
 ]]
 function Window:_ApplySearchFilter(query: string)
-    if not self._currentTab or not self._currentTab._elements then
+    if not self._settingsOpen and (not self._currentTab or not self._currentTab._elements) then
         return
     end
 
@@ -14573,7 +16338,9 @@ function Window:_ApplySearchFilter(query: string)
         end
     end
 
-    if self._currentTab._currentSubTab then
+    if self._settingsOpen then
+        filterElements(self._settingsElements)
+    elseif self._currentTab._currentSubTab then
         filterElements(self._currentTab._currentSubTab._elements)
     else
         filterElements(self._currentTab._elements)
@@ -14581,6 +16348,14 @@ function Window:_ApplySearchFilter(query: string)
 end
 
 function Window:SelectTab(tab)
+    if self._settingsOpen then
+        self._settingsOpen = false
+        if self._settingsPage then
+            self._settingsPage.Visible = false
+        end
+        self:_SyncSettingsButtonVisual()
+    end
+
     if self._currentTab then
         self._currentTab:Deselect()
     end
@@ -15044,6 +16819,15 @@ function Window:Destroy()
     end
     table.clear(self._sections)
 
+    for _, el in ipairs(self._settingsElements) do
+        if el and el.Destroy then
+            pcall(function()
+                el:Destroy()
+            end)
+        end
+    end
+    table.clear(self._settingsElements)
+
     for _, connection in ipairs(self._connections) do
         if typeof(connection) == "RBXScriptConnection" then
             connection:Disconnect()
@@ -15282,6 +17066,7 @@ function AcrylicUI.GetInfo()
             "Tab",
             "Button",
             "Toggle",
+            "Checkbox",
             "Slider",
             "Dropdown",
             "Keybind",
@@ -15371,6 +17156,16 @@ export type ToggleConfig = {
     Default: boolean?,
     Flag: string?,
     Callback: ((enabled: boolean) -> ())?,
+}
+
+export type CheckboxConfig = {
+    Name: string?,
+    Description: string?,
+    Desc: string?,
+    Tooltip: string?,
+    Default: boolean?,
+    Flag: string?,
+    Callback: ((checked: boolean) -> ())?,
 }
 
 export type SliderConfig = {
@@ -15768,6 +17563,7 @@ local Constants = {
 }
 
 local IconResolver = __require("Utils.IconResolver")
+local Services = __require("Utils.Services")
 local Tween = __require("Utils.Tween")
 
 local Create = {}
@@ -16154,6 +17950,125 @@ function Create.ComponentLabel(
         Size = UDim2.new(1, -(rightPadding or 50), 0, Constants.Sizes.Component.LabelHeight or 20),
         Parent = parent,
     }) :: TextLabel
+end
+
+local function measureSingleLineTextWidth(label: TextLabel, size: number, plainText: string): number
+    local okBounds, bounds = pcall(function()
+        local params = Instance.new("GetTextBoundsParams")
+        params.Text = plainText
+        params.Font = label.FontFace
+        params.Size = size
+        params.Width = 10000
+        return Services.TextService:GetTextBoundsAsync(params)
+    end)
+    if okBounds and typeof(bounds) == "Vector2" then
+        return bounds.X
+    end
+
+    local okSize, legacyBounds = pcall(function()
+        return Services.TextService:GetTextSize(
+            plainText,
+            size,
+            Enum.Font.GothamMedium,
+            Vector2.new(10000, 100)
+        )
+    end)
+    if okSize and typeof(legacyBounds) == "Vector2" then
+        return legacyBounds.X
+    end
+
+    return #plainText * (size * 0.56)
+end
+
+function Create.GetEffectiveScale(gui: Instance): number
+    local scale = 1
+    local cur: Instance? = gui
+    while cur do
+        local s = cur:FindFirstChildOfClass("UIScale")
+        if s and s.Scale > 0.05 then
+            scale *= s.Scale
+        end
+        if cur:IsA("ScreenGui") then
+            break
+        end
+        cur = cur.Parent
+    end
+    return scale
+end
+
+function Create.FitLabelText(
+    label: TextLabel?,
+    maxSize: number?,
+    minSize: number?
+): { Disconnect: () -> () }?
+    if not label then
+        return nil
+    end
+
+    local upper = math.max(8, maxSize or Constants.Fonts.Size.Normal or 14)
+    local lower = math.clamp(minSize or 10, 8, upper)
+    local connections: { RBXScriptConnection } = {}
+    local fitting = false
+
+    local function refit()
+        if fitting or not label or not label.Parent then
+            return
+        end
+        local absW = label.AbsoluteSize.X
+        if absW <= 2 then
+            return
+        end
+
+        fitting = true
+        local effectiveScale = Create.GetEffectiveScale(label)
+        local logicalW = (absW / math.max(0.1, effectiveScale)) - 2
+        local rawText = label.Text or ""
+        local plainText = if label.RichText then (rawText:gsub("<[^>]+>", "")) else rawText
+
+        if plainText == "" or logicalW <= 4 then
+            label.TextSize = upper
+            fitting = false
+            return
+        end
+
+        local chosen = lower
+        for candidate = upper, lower, -1 do
+            if measureSingleLineTextWidth(label, candidate, plainText) <= logicalW then
+                chosen = candidate
+                break
+            end
+        end
+
+        if label.TextSize ~= chosen then
+            label.TextSize = chosen
+        end
+        fitting = false
+    end
+
+    table.insert(connections, label:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit))
+    table.insert(connections, label:GetPropertyChangedSignal("Text"):Connect(refit))
+
+    local winGui = label:FindFirstAncestorOfClass("ScreenGui")
+    if winGui then
+        local containerScale = winGui:FindFirstChildWhichIsA("UIScale", true)
+        if containerScale then
+            table.insert(
+                connections,
+                containerScale:GetPropertyChangedSignal("Scale"):Connect(refit)
+            )
+        end
+    end
+
+    task.defer(refit)
+
+    return {
+        Disconnect = function()
+            for _, c in ipairs(connections) do
+                c:Disconnect()
+            end
+            table.clear(connections)
+        end,
+    }
 end
 
 function Create.HoverEffect(

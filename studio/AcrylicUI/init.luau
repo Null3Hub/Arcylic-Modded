@@ -161,6 +161,7 @@ function AcrylicUI.GetInfo()
             "Tab",
             "Button",
             "Toggle",
+            "Checkbox",
             "Slider",
             "Dropdown",
             "Keybind",

@@ -9,6 +9,7 @@ local BaseComponent = require(script.Parent.Parent.Core.BaseComponent)
 
 local Button = require(script.Parent.Button)
 local Toggle = require(script.Parent.Toggle)
+local Checkbox = require(script.Parent.Checkbox)
 local Slider = require(script.Parent.Slider)
 local Dropdown = require(script.Parent.Dropdown)
 local TextBox = require(script.Parent.TextBox)
@@ -196,6 +197,10 @@ end
 
 function ContentSection:Toggle(config)
     return self:_AddElement(Toggle.new(self._container, config, self._window))
+end
+
+function ContentSection:Checkbox(config)
+    return self:_AddElement(Checkbox.new(self._container, config, self._window))
 end
 
 function ContentSection:Slider(config)

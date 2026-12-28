@@ -144,11 +144,16 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         local function syncPrimaryLabelMaxSize()
             local frameW = self._frame.AbsoluteSize.X
             if frameW > 0 then
-                labelConstraint.MaxSize = Vector2.new(math.max(24, frameW - 52), 9999)
+                local logicalW = frameW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+                labelConstraint.MaxSize = Vector2.new(math.max(24, logicalW - 52), 9999)
             end
         end
         syncPrimaryLabelMaxSize()
         self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncPrimaryLabelMaxSize)
+        local fitPrimaryConn = Create.FitLabelText(self._label, 14, 10)
+        if fitPrimaryConn then
+            table.insert(self._connections, fitPrimaryConn)
+        end
     else
         -- Button label
         self._label = Create.ComponentLabel(
@@ -170,6 +175,17 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
                 Sizes.Component.DescriptionHeight or 14
             )
         )
+
+        local fitBtnLabel = Create.FitLabelText(self._label, 14, 10)
+        if fitBtnLabel then
+            table.insert(self._connections, fitBtnLabel)
+        end
+        if descLabel then
+            local fitBtnDesc = Create.FitLabelText(descLabel, 11, 9)
+            if fitBtnDesc then
+                table.insert(self._connections, fitBtnDesc)
+            end
+        end
 
         -- Icon
         self._icon = Create.Instance("ImageLabel", {

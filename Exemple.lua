@@ -102,10 +102,6 @@ local function loadLibrary(url)
 end
 
 local Library = loadLibrary(LIBRARY_URL)
-local Colors = Library.Colors
-local Sizes = Library.Sizes
-local Fonts = Library.Fonts
-local Create = Library.Utils.Create
 
 Library.AddIcons("example", {
     layered = {
@@ -118,8 +114,6 @@ Library.AddIcons("example", {
 })
 
 local Players = game:GetService("Players")
-local MarketplaceService = game:GetService("MarketplaceService")
-local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 
 local function joinValues(values)
@@ -145,26 +139,6 @@ local function getHumanoid()
     return character:FindFirstChildOfClass("Humanoid")
 end
 
-local function detectExecutorName()
-    local env = getExecutorEnv()
-    for _, fnName in ipairs({ "identifyexecutor", "getexecutorname" }) do
-        local fn = if type(env) == "table" then env[fnName] else nil
-        if type(fn) ~= "function" and type(_G) == "table" then
-            fn = rawget(_G, fnName)
-        end
-        if type(fn) == "function" then
-            local ok, result = pcall(fn)
-            if ok and type(result) == "string" and result ~= "" then
-                return result
-            end
-        end
-    end
-    if RunService:IsStudio() then
-        return "Studio"
-    end
-    return "Executor"
-end
-
 local function formatClockHms(totalSeconds)
     local whole = math.max(0, math.floor(totalSeconds))
     local hrs = math.floor(whole / 3600)
@@ -181,8 +155,8 @@ local themeSnapshot = Library.GetTheme()
 
 -- ============================================================================
 -- 1. Main Window + Standalone External HUDs (DynamicIsland & TrackerCard)
+--    Dashboard & UI Settings (topbar gear) are built-in & immutable.
 -- ============================================================================
-local settingsTab
 local trackerCard
 
 local window = Library.CreateWindow({
@@ -191,11 +165,6 @@ local window = Library.CreateWindow({
     ConfigFolder = "ArcylicExecutorExample",
     Logo = "rbxassetid://94586681223401",
     Size = { Width = 760, Height = 520 },
-    SettingsCallback = function()
-        if settingsTab then
-            window:SelectTab(settingsTab)
-        end
-    end,
     ToggleKey = Enum.KeyCode.RightControl,
     ClampToViewport = true,
 })
@@ -207,7 +176,6 @@ local dynamicIsland = window:CreateDynamicIsland({
 })
 
 local shortJob = if game.JobId ~= "" then string.sub(game.JobId, 1, 8) else "184"
-local executorName = detectExecutorName()
 
 trackerCard = window:CreateTrackerCard({
     Title = "AutoFarm Tracker v2.4",
@@ -238,551 +206,24 @@ trackerCard = window:CreateTrackerCard({
 
 window:Notify({
     Title = "Arcylic Loaded",
-    Description = "Press RightControl to toggle. Drag HUD cards to align or dock.",
+    Description = "Press RightControl to toggle. Use the Dynamic Island gear button for HUD controls.",
     Duration = 4,
     Icon = "rbxassetid://10709775704",
 })
 
 -- ============================================================================
--- 2. Sidebar Navigation
+-- 2. Sidebar Navigation (Dashboard & Topbar Settings are built automatically)
 -- ============================================================================
 local navSection = window:CreateSection("")
 
-local dashboardTab = navSection:CreateTab("Dashboard", "rbxassetid://112235310154264")
 local componentsTab = navSection:CreateTab("Components", "grid")
 local controlsTab = navSection:CreateTab("Controls", "rbxassetid://10734898355")
-settingsTab = navSection:CreateTab("Settings", "rbxassetid://11293977610")
 
 -- ============================================================================
--- 3. Dashboard Tab (Welcome Card, Experience / Server Cards, HUD Controls)
--- ============================================================================
-local localPlayer = Players.LocalPlayer
-local dashRoot = dashboardTab:GetContent()
-
-local heroWrapper = Create.Instance("Frame", {
-    Name = "HubWelcomeWrapper",
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    Size = UDim2.new(1, 0, 0, 174),
-    ClipsDescendants = false,
-    Parent = dashRoot,
-})
-
-local heroCard = Create.Instance("Frame", {
-    Name = "HubWelcomeCard",
-    BackgroundColor3 = Colors.Background,
-    BackgroundTransparency = 0.02,
-    BorderSizePixel = 0,
-    Position = UDim2.fromOffset(0, 26),
-    Size = UDim2.new(1, 0, 0, 148),
-    ClipsDescendants = false,
-    Parent = heroWrapper,
-})
-Create.Corner(heroCard, Sizes.Corner.Window or 14)
-local heroStroke = Create.Stroke(heroCard, Colors.Border, 0.15, 1, {
-    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-    LineJoinMode = Enum.LineJoinMode.Round,
-})
-Create.Gradient(heroStroke, {
-    Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
-    Rotation = 90,
-})
-Create.Shadow(heroCard, {
-    Transparency = 0.42,
-    BlurRadius = 12,
-    Offset = UDim2.fromOffset(0, 4),
-    ShowBehindParent = false,
-})
-
-local heroGlowClip = Create.Instance("Frame", {
-    Name = "HeroGlowClip",
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    Size = UDim2.fromScale(1, 1),
-    ClipsDescendants = true,
-    ZIndex = 1,
-    Parent = heroCard,
-})
-Create.Corner(heroGlowClip, Sizes.Corner.Window or 14)
-
-local heroAmbientWash = Create.Instance("Frame", {
-    Name = "AmbientWash",
-    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-    BackgroundTransparency = 0,
-    BorderSizePixel = 0,
-    Size = UDim2.fromScale(1, 1),
-    ZIndex = 1,
-    Parent = heroGlowClip,
-})
-Create.Corner(heroAmbientWash, Sizes.Corner.Window or 14)
-Create.Instance("UIGradient", {
-    Color = ColorSequence.new(Color3.fromRGB(220, 228, 240), Color3.fromRGB(255, 255, 255)),
-    Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 1),
-        NumberSequenceKeypoint.new(0.38, 0.99),
-        NumberSequenceKeypoint.new(0.62, 0.95),
-        NumberSequenceKeypoint.new(0.82, 0.89),
-        NumberSequenceKeypoint.new(1, 0.94),
-    }),
-    Rotation = 0,
-    Parent = heroAmbientWash,
-})
-
-local playerAvatarImg = Create.Instance("ImageLabel", {
-    Name = "PlayerAvatar",
-    BackgroundTransparency = 1,
-    AnchorPoint = Vector2.new(1, 1),
-    Position = UDim2.new(1, -14, 1, -1),
-    Size = UDim2.fromOffset(180, 180),
-    ScaleType = Enum.ScaleType.Fit,
-    ZIndex = 4,
-    Parent = heroCard,
-})
-
-if localPlayer then
-    task.spawn(function()
-        local ok, thumb = pcall(function()
-            return Players:GetUserThumbnailAsync(
-                localPlayer.UserId,
-                Enum.ThumbnailType.AvatarBust,
-                Enum.ThumbnailSize.Size420x420
-            )
-        end)
-        if ok and thumb and thumb ~= "" and playerAvatarImg.Parent then
-            playerAvatarImg.Image = thumb
-        end
-    end)
-end
-
-local displayName = if localPlayer and localPlayer.DisplayName ~= ""
-    then localPlayer.DisplayName
-    elseif localPlayer then localPlayer.Name
-    else "Player"
-local userIdStr = if localPlayer then tostring(localPlayer.UserId) else "0"
-local acctAge = if localPlayer then (tostring(localPlayer.AccountAge) .. "d") else "0d"
-
-local heroLeft = Create.Instance("Frame", {
-    Name = "HeroContent",
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    Position = UDim2.fromOffset(22, 16),
-    Size = UDim2.new(1, -214, 1, -32),
-    ZIndex = 3,
-    Parent = heroCard,
-})
-
-local heroGameNameLbl = Create.Instance("TextLabel", {
-    Name = "HeroGameName",
-    FontFace = Fonts.Medium,
-    Text = if game.PlaceId > 0 then ("Place #" .. tostring(game.PlaceId)) else "Place1 (Studio)",
-    TextColor3 = Colors.TextDark,
-    TextSize = 13,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 0),
-    Size = UDim2.new(1, 0, 0, 18),
-    Parent = heroLeft,
-})
-
-local welcomeTitleLbl = Create.Instance("TextLabel", {
-    Name = "WelcomeTitle",
-    FontFace = Fonts.Bold,
-    Text = "Welcome to Acrylic Hub,\n" .. displayName,
-    TextColor3 = Colors.Text,
-    TextSize = 21,
-    LineHeight = 1.12,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(0, 26),
-    Size = UDim2.new(1, 0, 0, 52),
-    Parent = heroLeft,
-})
-
-local heroBottomRow = Create.Instance("Frame", {
-    Name = "HeroBottomRow",
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    AnchorPoint = Vector2.new(0, 1),
-    Position = UDim2.new(0, 0, 1, 0),
-    Size = UDim2.new(1, 0, 0, 28),
-    Parent = heroLeft,
-})
-local heroBottomLayout =
-    Create.ListLayout(heroBottomRow, 10, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
-heroBottomLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-
-local execBadge = Create.Instance("Frame", {
-    Name = "ExecutorBadge",
-    BackgroundColor3 = Colors.Secondary,
-    BackgroundTransparency = 0.04,
-    BorderSizePixel = 0,
-    AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 28),
-    LayoutOrder = 1,
-    Parent = heroBottomRow,
-})
-Create.Corner(execBadge, Sizes.Corner.Full or 100)
-local execBadgeStroke = Create.Stroke(execBadge, Colors.Border, 0.12, 1, {
-    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-    LineJoinMode = Enum.LineJoinMode.Round,
-})
-Create.Padding(execBadge, 0, 0, 12, 12)
-local execLayout =
-    Create.ListLayout(execBadge, 6, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
-execLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-
-local execDot = Create.Instance("Frame", {
-    Name = "Dot",
-    BackgroundColor3 = Colors.Accent,
-    BorderSizePixel = 0,
-    Size = UDim2.fromOffset(6, 6),
-    LayoutOrder = 1,
-    Parent = execBadge,
-})
-Create.Corner(execDot, Sizes.Corner.Full or 100)
-
-local execBadgeLbl = Create.Instance("TextLabel", {
-    Name = "Label",
-    FontFace = Fonts.Medium,
-    Text = "Executor: " .. executorName,
-    TextColor3 = Colors.Text,
-    TextSize = 11,
-    BackgroundTransparency = 1,
-    AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 28),
-    LayoutOrder = 2,
-    Parent = execBadge,
-})
-
-local welcomeMetaLbl = Create.Instance("TextLabel", {
-    Name = "WelcomeMeta",
-    FontFace = Fonts.Regular,
-    Text = string.format("•  ID: %s  •  Account: %s", userIdStr, acctAge),
-    TextColor3 = Colors.TextDark,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Center,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-    BackgroundTransparency = 1,
-    AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 28),
-    LayoutOrder = 2,
-    Parent = heroBottomRow,
-})
-
--- Game Experience + Live Server Row
-local envRow = Create.Instance("Frame", {
-    Name = "EnvironmentRow",
-    BackgroundTransparency = 1,
-    Size = UDim2.new(1, 0, 0, 88),
-    Parent = dashRoot,
-})
-
-local gameCard = Create.Instance("Frame", {
-    Name = "ExperienceCard",
-    BackgroundColor3 = Colors.Background,
-    BackgroundTransparency = 0.02,
-    BorderSizePixel = 0,
-    Position = UDim2.fromScale(0, 0),
-    Size = UDim2.new(0.5, -5, 1, 0),
-    ClipsDescendants = true,
-    Parent = envRow,
-})
-Create.Corner(gameCard, Sizes.Corner.Window or 14)
-local gameCardStroke = Create.Stroke(gameCard, Colors.Border, 0.15, 1, {
-    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-    LineJoinMode = Enum.LineJoinMode.Round,
-})
-Create.Gradient(gameCardStroke, {
-    Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
-    Rotation = 90,
-})
-Create.Shadow(gameCard, {
-    Transparency = 0.42,
-    BlurRadius = 10,
-    Offset = UDim2.fromOffset(0, 3),
-    ShowBehindParent = false,
-})
-Create.Padding(gameCard, 12, 12, 14, 14)
-
-local gameThumbFrame = Create.Instance("Frame", {
-    Name = "GameThumbFrame",
-    BackgroundColor3 = Colors.Secondary,
-    BackgroundTransparency = 0.04,
-    BorderSizePixel = 0,
-    AnchorPoint = Vector2.new(0, 0.5),
-    Position = UDim2.new(0, 0, 0.5, 0),
-    Size = UDim2.fromOffset(58, 58),
-    ClipsDescendants = true,
-    Parent = gameCard,
-})
-Create.Corner(gameThumbFrame, Sizes.Corner.Large or 10)
-local gameThumbStroke = Create.Stroke(gameThumbFrame, Colors.Border, 0.14, 1)
-
-local gameIconImg = Create.Instance("ImageLabel", {
-    Name = "GameThumbnail",
-    BackgroundTransparency = 1,
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromScale(1, 1),
-    ScaleType = Enum.ScaleType.Crop,
-    Image = "rbxassetid://94586681223401",
-    Parent = gameThumbFrame,
-})
-
-local gameNameStr = "Experience"
-pcall(function()
-    if game.PlaceId > 0 then
-        local info = MarketplaceService:GetProductInfo(game.PlaceId)
-        if info and type(info.Name) == "string" and info.Name ~= "" then
-            gameNameStr = info.Name
-            if heroGameNameLbl.Parent then
-                heroGameNameLbl.Text = gameNameStr
-            end
-        end
-        gameIconImg.Image = "rbxthumb://type=GameIcon&id="
-            .. tostring(game.GameId > 0 and game.GameId or game.PlaceId)
-            .. "&w=150&h=150"
-    end
-end)
-
-local expTag = Create.Instance("TextLabel", {
-    Name = "ExperienceTag",
-    FontFace = Fonts.Medium,
-    Text = "CURRENT EXPERIENCE",
-    TextColor3 = Colors.TextDark,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(70, 4),
-    Size = UDim2.new(1, -70, 0, 13),
-    Parent = gameCard,
-})
-local _ = expTag
-
-local expTitle = Create.Instance("TextLabel", {
-    Name = "ExperienceName",
-    FontFace = Fonts.Bold,
-    Text = gameNameStr,
-    TextColor3 = Colors.Text,
-    TextSize = 14,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(70, 21),
-    Size = UDim2.new(1, -70, 0, 18),
-    Parent = gameCard,
-})
-
-local expMeta = Create.Instance("TextLabel", {
-    Name = "ExperienceMeta",
-    FontFace = Fonts.Light,
-    Text = string.format(
-        "Place ID: %s  •  Game ID: %s",
-        tostring(game.PlaceId),
-        tostring(game.GameId)
-    ),
-    TextColor3 = Colors.TextDark,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(70, 42),
-    Size = UDim2.new(1, -70, 0, 14),
-    Parent = gameCard,
-})
-
-local serverCard = Create.Instance("Frame", {
-    Name = "ServerCard",
-    BackgroundColor3 = Colors.Background,
-    BackgroundTransparency = 0.02,
-    BorderSizePixel = 0,
-    AnchorPoint = Vector2.new(1, 0),
-    Position = UDim2.fromScale(1, 0),
-    Size = UDim2.new(0.5, -5, 1, 0),
-    ClipsDescendants = true,
-    Parent = envRow,
-})
-Create.Corner(serverCard, Sizes.Corner.Window or 14)
-local serverCardStroke = Create.Stroke(serverCard, Colors.Border, 0.15, 1, {
-    BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-    LineJoinMode = Enum.LineJoinMode.Round,
-})
-Create.Gradient(serverCardStroke, {
-    Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 185)),
-    Rotation = 90,
-})
-Create.Shadow(serverCard, {
-    Transparency = 0.42,
-    BlurRadius = 10,
-    Offset = UDim2.fromOffset(0, 3),
-    ShowBehindParent = false,
-})
-Create.Padding(serverCard, 8, 8, 14, 14)
-
-local function buildServerStatRow(orderIndex, keyText, valueText, hasDivider)
-    local rowHeight = 23
-    local yPos = (orderIndex - 1) * rowHeight
-
-    local row = Create.Instance("Frame", {
-        Name = "StatRow_" .. tostring(orderIndex),
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, yPos),
-        Size = UDim2.new(1, 0, 0, rowHeight),
-        Parent = serverCard,
-    })
-
-    local keyLbl = Create.Instance("TextLabel", {
-        Name = "Key",
-        FontFace = Fonts.Light,
-        Text = keyText,
-        TextColor3 = Colors.TextDark,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundTransparency = 1,
-        Size = UDim2.new(0.45, 0, 1, 0),
-        Parent = row,
-    })
-    local _ = keyLbl
-
-    local valLbl = Create.Instance("TextLabel", {
-        Name = "Value",
-        FontFace = Fonts.Medium,
-        Text = valueText,
-        TextColor3 = Colors.Text,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Right,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.fromScale(1, 0),
-        Size = UDim2.new(0.55, 0, 1, 0),
-        Parent = row,
-    })
-
-    if hasDivider then
-        Create.Instance("Frame", {
-            Name = "Divider",
-            BackgroundColor3 = Colors.Border,
-            BackgroundTransparency = 0.55,
-            BorderSizePixel = 0,
-            AnchorPoint = Vector2.new(0, 1),
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 1),
-            Parent = row,
-        })
-    end
-
-    return valLbl
-end
-
-local playersValLbl = buildServerStatRow(
-    1,
-    "Players Online",
-    tostring(#Players:GetPlayers()) .. " / " .. tostring(Players.MaxPlayers),
-    true
-)
-local uptimeValLbl =
-    buildServerStatRow(2, "Server Uptime", formatClockHms(workspace.DistributedGameTime), true)
-local serverInfoValLbl =
-    buildServerStatRow(3, "Server / Client", "#" .. shortJob .. "  •  " .. executorName, false)
-
-local function refreshPlayerCount()
-    if playersValLbl and playersValLbl.Parent then
-        playersValLbl.Text = tostring(#Players:GetPlayers())
-            .. " / "
-            .. tostring(Players.MaxPlayers)
-    end
-end
-Players.PlayerAdded:Connect(refreshPlayerCount)
-Players.PlayerRemoving:Connect(refreshPlayerCount)
-
--- Quick External HUD Controls on Dashboard (TrackerCard stays external)
-local extHudSection = dashboardTab:CreateSection("EXTERNAL HUD COMPONENTS")
-local extHudRow = extHudSection:CreateRow({ 0.34, 0.38, 0.28 })
-
-extHudRow:Toggle({
-    Name = "External Tracker",
-    Default = true,
-    Flag = "ExampleExternalTracker",
-    Callback = function(enabled)
-        if trackerCard then
-            trackerCard:SetVisible(enabled)
-        end
-    end,
-})
-
-extHudRow:Dropdown({
-    Name = "Tracker Dock",
-    Inline = true,
-    Options = { "Right", "Left", "Float" },
-    Default = "Right",
-    Flag = "ExampleTrackerDock",
-    Callback = function(mode)
-        if not trackerCard then
-            return
-        end
-        if mode == "Left" then
-            trackerCard:DockTo(window, "Left")
-        elseif mode == "Right" then
-            trackerCard:DockTo(window, "Right")
-        else
-            trackerCard:Undock()
-        end
-    end,
-})
-
-extHudRow:Button({
-    Name = "Peek Island",
-    Variant = "Secondary",
-    Callback = function()
-        dynamicIsland:ShowStatus({
-            Title = "External HUD Ready",
-            Zone = "Zone 4",
-            Rate = "14.2k/h",
-            Items = 4528,
-            State = "Active",
-            Duration = 4,
-        })
-    end,
-})
-
-Library.OnThemeChanged(function()
-    if heroCard and heroCard.Parent then
-        heroCard.BackgroundColor3 = Colors.Background
-        heroStroke.Color = Colors.Border
-        heroGameNameLbl.TextColor3 = Colors.TextDark
-        welcomeTitleLbl.TextColor3 = Colors.Text
-        welcomeMetaLbl.TextColor3 = Colors.TextDark
-        execBadge.BackgroundColor3 = Colors.Secondary
-        execBadgeStroke.Color = Colors.Border
-        execDot.BackgroundColor3 = Colors.Accent
-        execBadgeLbl.TextColor3 = Colors.Text
-    end
-    if gameCard and gameCard.Parent then
-        gameCard.BackgroundColor3 = Colors.Background
-        gameCardStroke.Color = Colors.Border
-        gameThumbFrame.BackgroundColor3 = Colors.Secondary
-        gameThumbStroke.Color = Colors.Border
-        expTitle.TextColor3 = Colors.Text
-        expMeta.TextColor3 = Colors.TextDark
-    end
-    if serverCard and serverCard.Parent then
-        serverCard.BackgroundColor3 = Colors.Background
-        serverCardStroke.Color = Colors.Border
-        playersValLbl.TextColor3 = Colors.Text
-        uptimeValLbl.TextColor3 = Colors.Text
-        serverInfoValLbl.TextColor3 = Colors.Text
-    end
-end)
-
--- ============================================================================
--- 4. Components Tab (Sub-Tabs, Bento Rows, Icons, ColorPicker, Image, Runtime API)
+-- 3. Components Tab (Sub-Tabs, Bento Rows, Icons, Checkbox, ColorPicker, Image)
 -- ============================================================================
 local generalSub = componentsTab:CreateSubTab("General")
+
 local visualsSub = componentsTab:CreateSubTab("Visuals")
 local runtimeSub = componentsTab:CreateSubTab("Runtime API")
 
@@ -976,8 +417,42 @@ statusCard = row5:StatusCard({
     Value = "Ready",
 })
 
--- Visuals Sub-Tab (MultiSelect Dropdown + Executor Image Component)
+-- Visuals Sub-Tab (3-Column Narrow Fit + Checkbox + MultiSelect Dropdown + Executor Image)
 local visSec = visualsSub:CreateSection("SECTION 1: Visuals & Media")
+local espRow = visSec:CreateRow({ 0.34, 0.33, 0.33 })
+espRow:Toggle({
+    Name = "Show Level",
+    Default = true,
+    Flag = "VisualShowLevel",
+    Callback = function() end,
+})
+espRow:Toggle({
+    Name = "Show Distance",
+    Default = true,
+    Flag = "VisualShowDistance",
+    Callback = function() end,
+})
+espRow:Toggle({
+    Name = "Player Outline",
+    Default = false,
+    Flag = "VisualPlayerOutline",
+    Callback = function() end,
+})
+
+local visCheckRow = visSec:CreateRow({ 0.5, 0.5 })
+visCheckRow:Checkbox({
+    Name = "Team Check",
+    Default = true,
+    Flag = "VisualTeamCheck",
+    Callback = function() end,
+})
+visCheckRow:Checkbox({
+    Name = "Show Healthbar",
+    Default = true,
+    Flag = "VisualHealthbar",
+    Callback = function() end,
+})
+
 local weaponsDropdown = visSec:Dropdown({
     Name = "Allowed Weapons",
     Description = "Multi-select dropdown with icons and search.",
@@ -1138,83 +613,23 @@ interactiveSection:Button({
 })
 
 -- ============================================================================
--- 6. Settings Tab (Built-in Config Manager + Manual Config API)
--- ============================================================================
-local configSection = settingsTab:CreateConfigSection()
-
-local manualConfigSection = settingsTab:CreateSection({
-    Title = "Manual Config API",
-    Description = "Direct config save/load/delete and autoload controls.",
-})
-
-manualConfigSection:Button({
-    Name = "Save ExampleManual",
-    Callback = function()
-        window:SaveConfig("ExampleManual")
-        configSection.RefreshConfigs()
-    end,
-})
-
-manualConfigSection:Button({
-    Name = "Load ExampleManual",
-    Callback = function()
-        window:LoadConfig("ExampleManual")
-    end,
-})
-
-manualConfigSection:Button({
-    Name = "Print Available Configs",
-    Callback = function()
-        local configs = window:GetConfigs()
-        local message = if #configs > 0 then joinValues(configs) else "No configs found"
-        window:Notify({
-            Title = "Configs",
-            Description = message,
-            Duration = 3,
-        })
-    end,
-})
-
-manualConfigSection:Toggle({
-    Name = "Manual Auto Save",
-    Default = false,
-    Callback = function(enabled)
-        window:SetAutoSave(enabled)
-    end,
-})
-
-manualConfigSection:Toggle({
-    Name = "Manual Auto Load",
-    Default = window:GetAutoLoad(),
-    Callback = function(enabled)
-        window:SetAutoLoad(enabled)
-    end,
-})
-
--- ============================================================================
--- 7. Live Telemetry Loop & Initial Tab Selection
+-- 5. Live Telemetry Loop (Dashboard & Settings UI are built into the Window)
 -- ============================================================================
 task.spawn(function()
-    while uptimeValLbl and uptimeValLbl.Parent do
+    while not window._destroyed and trackerCard do
         local serverSec = workspace.DistributedGameTime
-        uptimeValLbl.Text = formatClockHms(serverSec)
-
-        if trackerCard then
-            local pingMs = 0
-            pcall(function()
-                local dp = Stats.Network.ServerStatsItem["Data Ping"]
-                pingMs = math.max(0, math.round((dp :: any):GetValue()))
-            end)
-            trackerCard:UpdateMetric(
-                3,
-                tostring(pingMs) .. "ms",
-                if pingMs < 100 then "• Stable" else "• Elevated"
-            )
-            trackerCard:SetFooter("Uptime: " .. formatClockHms(serverSec))
-        end
+        local pingMs = 0
+        pcall(function()
+            local dp = Stats.Network.ServerStatsItem["Data Ping"]
+            pingMs = math.max(0, math.round((dp :: any):GetValue()))
+        end)
+        trackerCard:UpdateMetric(
+            3,
+            tostring(pingMs) .. "ms",
+            if pingMs < 100 then "• Stable" else "• Elevated"
+        )
+        trackerCard:SetFooter("Uptime: " .. formatClockHms(serverSec))
 
         task.wait(1)
     end
 end)
-
-window:SelectTab(dashboardTab)

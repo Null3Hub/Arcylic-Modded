@@ -69,6 +69,10 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
 
     self._enabled = default
     self._callback = callback
+    self._switchWidth = Sizes.Toggle.Width or 36
+    self._switchHeight = Sizes.Toggle.Height or 20
+    self._circleSize = Sizes.Toggle.Circle or 14
+    self._knobPad = knobPadding
 
     -- Label
     self._label = Create.ComponentLabel(
@@ -90,6 +94,17 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
             Sizes.Component.DescriptionHeight or 14
         )
     )
+
+    local fitLabelConn = Create.FitLabelText(self._label, 14, 10)
+    if fitLabelConn then
+        table.insert(self._connections, fitLabelConn)
+    end
+    if descLabel then
+        local fitDescConn = Create.FitLabelText(descLabel, 11, 9)
+        if fitDescConn then
+            table.insert(self._connections, fitDescConn)
+        end
+    end
 
     -- Switch background
     self._switchBg = Create.Instance("Frame", {
@@ -129,6 +144,49 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Offset = UDim2.fromOffset(0, 1),
         ShowBehindParent = false,
     })
+
+    local function syncCompactLayout()
+        if not self._frame or not self._frame.Parent then
+            return
+        end
+        local absW = self._frame.AbsoluteSize.X
+        if absW <= 0 then
+            return
+        end
+        local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+        local isCompact = logicalW < 215
+        local w = if isCompact
+            then (Sizes.Toggle.CompactWidth or 32)
+            else (Sizes.Toggle.Width or 36)
+        local h = if isCompact
+            then (Sizes.Toggle.CompactHeight or 18)
+            else (Sizes.Toggle.Height or 20)
+        local c = if isCompact
+            then (Sizes.Toggle.CompactCircle or 12)
+            else (Sizes.Toggle.Circle or 14)
+        local rightOff = if isCompact
+            then (Sizes.Toggle.CompactRightOffset or 40)
+            else (Sizes.Toggle.RightOffset or 46)
+        local rightPad = if isCompact
+            then (Sizes.Toggle.CompactLabelRightPadding or 50)
+            else (Sizes.Toggle.LabelRightPadding or 64)
+
+        self._switchWidth = w
+        self._switchHeight = h
+        self._circleSize = c
+        self._switchBg.Size = UDim2.fromOffset(w, h)
+        self._switchBg.Position = UDim2.new(1, -rightOff, 0.5, -math.floor(h * 0.5))
+        self._circle.Size = UDim2.fromOffset(c, c)
+        self._circle.Position = if self._enabled
+            then UDim2.new(0, w - c - self._knobPad, 0.5, 0)
+            else UDim2.new(0, self._knobPad, 0.5, 0)
+        self._label.Size = UDim2.new(1, -rightPad, 0, Sizes.Component.LabelHeight or 20)
+        if descLabel then
+            descLabel.Size = UDim2.new(1, -rightPad, 0, Sizes.Component.DescriptionHeight or 14)
+        end
+    end
+    self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncCompactLayout)
+    task.defer(syncCompactLayout)
 
     -- Click area
     local button = Create.Instance("TextButton", {
@@ -218,22 +276,21 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
 end
 
 function Toggle:_UpdateVisual()
+    local swW = self._switchWidth or Sizes.Toggle.Width
+    local cirSize = self._circleSize or Sizes.Toggle.Circle
+    local pad = self._knobPad or Sizes.Toggle.Padding or 3
+
     if self._enabled then
         Tween.Create(self._switchBg, { BackgroundColor3 = Colors.Toggle.Enabled }, "Normal")
         Tween.Create(self._circle, {
             BackgroundColor3 = Colors.Toggle.Circle,
-            Position = UDim2.new(
-                0,
-                Sizes.Toggle.Width - Sizes.Toggle.Circle - (Sizes.Toggle.Padding or 4),
-                0.5,
-                0
-            ),
+            Position = UDim2.new(0, swW - cirSize - pad, 0.5, 0),
         }, "Normal")
     else
         Tween.Create(self._switchBg, { BackgroundColor3 = Colors.Toggle.Disabled }, "Normal")
         Tween.Create(self._circle, {
             BackgroundColor3 = Color3.fromRGB(165, 165, 165),
-            Position = UDim2.new(0, Sizes.Toggle.Padding or 4, 0.5, 0),
+            Position = UDim2.new(0, pad, 0.5, 0),
         }, "Normal")
     end
 end

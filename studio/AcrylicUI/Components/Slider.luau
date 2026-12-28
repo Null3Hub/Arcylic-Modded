@@ -153,6 +153,17 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         UDim2.new(1, -(trackPadding * 2), 0, Sizes.Component.DescriptionHeight or 14)
     )
 
+    local fitSliderLabel = Create.FitLabelText(self._label, 14, 10)
+    if fitSliderLabel then
+        table.insert(self._connections, fitSliderLabel)
+    end
+    if descLabel then
+        local fitSliderDesc = Create.FitLabelText(descLabel, 11, 9)
+        if fitSliderDesc then
+            table.insert(self._connections, fitSliderDesc)
+        end
+    end
+
     -- Value display aligned on the right of the header row
     self._valueLabel = Create.Instance("TextLabel", {
         Name = "Value",

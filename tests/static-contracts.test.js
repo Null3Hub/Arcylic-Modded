@@ -66,7 +66,6 @@ for (const windowPath of [
   assertIncludes(windowPath, "ScrollBarImageTransparency = 1");
   assertIncludes(windowPath, "Create.ApplyIcon(self._logoIcon, self._logo)");
   assertIncludes(windowPath, "Text = self._title");
-  assertNotIncludes(windowPath, "GetUserThumbnailAsync");
   assertIncludes(windowPath, "self._clampToViewport = clampToViewport");
   assertIncludes(windowPath, "ResolveWindowSizes(nil, self._clampToViewport)");
   assertIncludes(windowPath, "WindowLayers.Shadow or 0");
@@ -349,19 +348,26 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
   assertIncludes(`${uiRoot}/Core/Window.luau`, "self._minimizeVeil = Create.Instance");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:GetScale");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_UpdateViewportLayout");
+  assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.FitLabelText");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_CreateDashboardTab");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_CreateSettingsPage");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:ToggleSettings");
   assertIncludes(`${uiRoot}/Core/Window.luau`, 'Name = "HeaderLogoFrame"');
-  assertIncludes(`${uiRoot}/Components/Section.luau`, "self:BindTooltip(");
+  assertIncludes(`${uiRoot}/Components/Section.luau`, "function Section:CreateTab");
+  assertIncludes(`${uiRoot}/Components/Checkbox.luau`, "function Checkbox.new");
   assertIncludes(`${uiRoot}/Utils/Device.luau`, "function Device.IsCompactViewport");
   assertIncludes(`${uiRoot}/Components/DynamicIsland.luau`, "function DynamicIsland:_ComputeViewportScale");
   assertIncludes(`${uiRoot}/Components/TrackerCard.luau`, "function TrackerCard:SyncDockedLayout");
   assertIncludes(`${uiRoot}/Constants/Sizes.luau`, "Width = 760");
   assertIncludes(`${uiRoot}/Constants/Sizes.luau`, "Height = 520");
-  for (const compName of ["Toggle", "Button", "Slider", "Keybind", "TextBox", "Dropdown", "ColorPicker"]) {
+  for (const compName of ["Toggle", "Checkbox", "Button", "Slider", "Keybind", "TextBox", "Dropdown", "ColorPicker"]) {
     assertIncludes(`${uiRoot}/Components/${compName}.luau`, "self:BindTooltip(");
   }
 
   const islandPath = `${uiRoot}/Components/DynamicIsland.luau`;
   assertIncludes(islandPath, "function DynamicIsland:ShowStatus");
+  assertIncludes(islandPath, "function DynamicIsland:ShowControls");
+  assertIncludes(islandPath, "function DynamicIsland:ToggleControls");
   assertIncludes(islandPath, "function DynamicIsland:Collapse");
   assertIncludes(islandPath, "function DynamicIsland:ApplyTheme");
   assertIncludes(islandPath, "function DynamicIsland:DockTo");
@@ -399,6 +405,7 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
 assertIncludes("studio/AcrylicStudioDemo.client.luau", "window:CreateTrackerCard");
 assertNotIncludes("studio/AcrylicStudioDemo.client.luau", "dashboardTab:TrackerCard");
 
+assertIncludes("src.lua.txt", '__modules["Components.Checkbox"]');
 assertIncludes("src.lua.txt", '__modules["Components.DynamicIsland"]');
 assertIncludes("src.lua.txt", '__modules["Components.TrackerCard"]');
 assertIncludes("src.lua.txt", '__modules["Components.Bento"]');
