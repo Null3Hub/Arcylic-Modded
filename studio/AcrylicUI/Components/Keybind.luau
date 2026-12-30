@@ -36,6 +36,11 @@ function Keybind.new(parent: Instance, config, window)
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._titleLabel = Create.ComponentLabel(self._frame, name, hasDescription, 90)
 
     local descLabel = Create.Description(
@@ -163,8 +168,7 @@ function Keybind.new(parent: Instance, config, window)
         end
     end
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()

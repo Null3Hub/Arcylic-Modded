@@ -19,7 +19,6 @@ Slider.__index = Slider
 setmetatable(Slider, { __index = BaseComponent })
 local SliderDefaults = Defaults.Slider
 local ComponentDefaults = Defaults.Components or {}
-local CommonDefaults = ComponentDefaults.Common or {}
 local SliderComponentDefaults = ComponentDefaults.Slider or {}
 
 export type SliderConfig = {
@@ -118,6 +117,12 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Window = window,
     })
 
+    local isSectionRow = self._isSectionRow == true
+    if isSectionRow then
+        height = if hasDescription then 56 else 44
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._min = min
     self._max = max
     self._increment = increment
@@ -125,14 +130,19 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     self._callback = config.Callback or function() end
     self._dragging = false
 
-    local trackPadding = Sizes.Slider.TrackHorizontalPadding or 12
-    local headerTop = if hasDescription
-        then (Sizes.Slider.HeaderTopWithDescription or 6)
+    local trackPadding = if isSectionRow
+        then (Sizes.Component.LabelLeft or 10)
+        else (Sizes.Slider.TrackHorizontalPadding or 12)
+    local headerTop = if isSectionRow
+        then 6
+        elseif hasDescription then (Sizes.Slider.HeaderTopWithDescription or 6)
         else (Sizes.Slider.HeaderTop or 7)
     local valueWidth = Sizes.Slider.ValueWidth or 44
-    local valueRightOffset = Sizes.Slider.ValueRightOffset or 56
+    local valueRightOffset = if isSectionRow
+        then (valueWidth + trackPadding)
+        else (Sizes.Slider.ValueRightOffset or 56)
 
-    -- Top row: Title left + Value readout right (never overlaps slider track below)
+    -- Top row: Label left + Value readout right, description middle, track below
     local label = Create.ComponentLabel(
         self._frame,
         name,
@@ -145,11 +155,16 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     label.TextTruncate = Enum.TextTruncate.AtEnd
     self._label = label
 
-    -- Description (optional middle line)
+    -- Description (optional middle line between title and track)
     local descLabel = Create.Description(
         self._frame,
         description,
-        UDim2.new(0, trackPadding, 0, Sizes.Slider.DescriptionTop or 24),
+        UDim2.new(
+            0,
+            trackPadding,
+            0,
+            if isSectionRow then 22 else (Sizes.Slider.DescriptionTop or 24)
+        ),
         UDim2.new(1, -(trackPadding * 2), 0, Sizes.Component.DescriptionHeight or 14)
     )
 
@@ -179,9 +194,10 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     })
 
     -- Bottom row: full-width slider track below title (and description when present)
-    local trackHeight = Sizes.Slider.TrackHeight or 5
-    local trackTop = if hasDescription
-        then (Sizes.Slider.TrackTopWithDescription or 45)
+    local trackHeight = if isSectionRow then 4 else (Sizes.Slider.TrackHeight or 5)
+    local trackTop = if isSectionRow
+        then (if hasDescription then 43 else 30)
+        elseif hasDescription then (Sizes.Slider.TrackTopWithDescription or 45)
         else (Sizes.Slider.TrackTop or 31)
     self._track = Create.Instance("Frame", {
         Name = "Track",
@@ -227,8 +243,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Parent = self._thumb,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()

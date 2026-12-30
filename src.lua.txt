@@ -26,6 +26,7 @@ __modules["Components.Bento"] = function()
 ]]
 
 local Create = __require("Utils.Create")
+local Device = __require("Utils.Device")
 local Tween = __require("Utils.Tween")
 local BaseComponent = __require("Core.BaseComponent")
 local Colors = __require("Constants.Colors")
@@ -948,6 +949,219 @@ function Bento.Columns(parent: Instance, window, configOrWeights)
     return row, table.unpack(row._slots)
 end
 
+function Bento.SectionGrid(parent: Instance, window, config)
+    config = config or {}
+    local gridSizes = Sizes.SectionGrid or {}
+    local collapseThreshold = config.CollapseWidth or gridSizes.CollapseWidth or 460
+    local wideThreshold = config.WideThreshold or gridSizes.WideThreshold or 600
+
+    local gridFrame = Create.Instance("Frame", {
+        Name = "SectionGrid",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = config.LayoutOrder or 2,
+        Parent = parent,
+    })
+
+    local gridLayout = Create.ListLayout(
+        gridFrame,
+        gridSizes.ColumnGap or 12,
+        Enum.SortOrder.LayoutOrder,
+        Enum.FillDirection.Horizontal
+    )
+    gridLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+
+    local leftCol = Create.Instance("Frame", {
+        Name = "LeftColumn",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.5, -6, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 1,
+        Parent = gridFrame,
+    })
+    local leftLayout = Create.ListLayout(leftCol, gridSizes.RowGap or 12)
+
+    local rightCol = Create.Instance("Frame", {
+        Name = "RightColumn",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.5, -6, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        Parent = gridFrame,
+    })
+    local rightLayout = Create.ListLayout(rightCol, gridSizes.RowGap or 12)
+
+    local grid = {
+        _frame = gridFrame,
+        _leftColumn = leftCol,
+        _rightColumn = rightCol,
+        _entries = {},
+        _connections = {},
+        _isSingleColumn = false,
+        _window = window,
+    }
+
+    local function isSectionVisible(entry): boolean
+        local sec = entry and entry.section
+        return sec ~= nil and sec._frame ~= nil and sec._frame.Parent ~= nil and sec._frame.Visible
+    end
+
+    local function reflow()
+        if not gridFrame or not gridFrame.Parent then
+            return
+        end
+
+        local effectiveScale = math.max(0.1, Create.GetEffectiveScale(gridFrame))
+        local absW = gridFrame.AbsoluteSize.X
+        local logicalW = if absW > 0 then (absW / effectiveScale) else 620
+        local viewportW = Device.GetViewportSize().X
+        local isSingle = logicalW < collapseThreshold
+            or (viewportW < 520 and absW > 0 and absW < collapseThreshold)
+
+        local isWide = logicalW >= wideThreshold
+        local colGap = if isSingle
+            then 0
+            elseif isWide then (gridSizes.ColumnGap or 12)
+            else (gridSizes.CompactColumnGap or 8)
+        local rowGap = if isSingle
+            then (if logicalW < 360 then 8 else 10)
+            elseif isWide then (gridSizes.RowGap or 12)
+            else (gridSizes.CompactRowGap or 8)
+
+        grid._isSingleColumn = isSingle
+        leftLayout.Padding = UDim.new(0, rowGap)
+        rightLayout.Padding = UDim.new(0, rowGap)
+
+        if isSingle then
+            gridLayout.Padding = UDim.new(0, 0)
+            rightCol.Visible = false
+            leftCol.Size = UDim2.new(1, 0, 0, 0)
+            for _, entry in ipairs(grid._entries) do
+                if entry.section and entry.section._frame then
+                    entry.section._frame.Parent = leftCol
+                    entry.section._frame.LayoutOrder = entry.order
+                end
+            end
+            return
+        end
+
+        -- 2-Column balanced masonry distribution (explicit Left/Right or alternating shortest)
+        local leftWeight = 0
+        local rightWeight = 0
+        local rightVisibleCount = 0
+
+        for _, entry in ipairs(grid._entries) do
+            local secFrame = entry.section and entry.section._frame
+            if secFrame then
+                local visible = isSectionVisible(entry)
+                local targetCol
+                if entry.columnPref == "Left" then
+                    targetCol = leftCol
+                elseif entry.columnPref == "Right" then
+                    targetCol = rightCol
+                else
+                    targetCol = if leftWeight <= rightWeight then leftCol else rightCol
+                end
+
+                secFrame.Parent = targetCol
+                secFrame.LayoutOrder = entry.order
+
+                if visible then
+                    local estWeight = math.max(1, #(entry.section._elements or {})) + 1
+                    if targetCol == leftCol then
+                        leftWeight += estWeight
+                    else
+                        rightWeight += estWeight
+                        rightVisibleCount += 1
+                    end
+                end
+            end
+        end
+
+        if rightVisibleCount == 0 then
+            gridLayout.Padding = UDim.new(0, 0)
+            rightCol.Visible = false
+            leftCol.Size = UDim2.new(1, 0, 0, 0)
+        else
+            gridLayout.Padding = UDim.new(0, colGap)
+            rightCol.Visible = true
+            local leftHalfGap = math.floor(colGap / 2)
+            local rightHalfGap = colGap - leftHalfGap
+            leftCol.Size = UDim2.new(0.5, -leftHalfGap, 0, 0)
+            rightCol.Size = UDim2.new(0.5, -rightHalfGap, 0, 0)
+        end
+    end
+
+    function grid:GetAttachTarget(): Frame
+        return leftCol
+    end
+
+    function grid:IsSingleColumn(): boolean
+        return self._isSingleColumn
+    end
+
+    function grid:Reflow()
+        reflow()
+    end
+
+    function grid:RegisterSection(section, sectionConfig)
+        local pref = "Auto"
+        if type(sectionConfig) == "table" then
+            if sectionConfig.Column == 1 or sectionConfig.Side == "Left" then
+                pref = "Left"
+            elseif sectionConfig.Column == 2 or sectionConfig.Side == "Right" then
+                pref = "Right"
+            end
+        end
+
+        table.insert(self._entries, {
+            section = section,
+            order = #self._entries + 1,
+            columnPref = pref,
+        })
+
+        if section and section._frame then
+            table.insert(
+                self._connections,
+                section._frame:GetPropertyChangedSignal("Visible"):Connect(function()
+                    task.defer(reflow)
+                end)
+            )
+        end
+        if section and section._container then
+            table.insert(
+                self._connections,
+                section._container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                    task.defer(reflow)
+                end)
+            )
+        end
+
+        reflow()
+    end
+
+    table.insert(
+        grid._connections,
+        gridFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflow)
+    )
+
+    function grid:Destroy()
+        for _, conn in ipairs(self._connections) do
+            conn:Disconnect()
+        end
+        table.clear(self._connections)
+        table.clear(self._entries)
+        if self._frame then
+            self._frame:Destroy()
+            self._frame = nil
+        end
+    end
+
+    task.defer(reflow)
+    return grid
+end
+
 return Bento
 end
 
@@ -1038,13 +1252,24 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         Size = UDim2.new(1, 0, 0, height),
         BackgroundColor3 = if isPrimary then (Colors.AccentSurface or Colors.Secondary) else nil,
         BackgroundTransparency = normalTransparency,
-        StrokeColor = if isPrimary then (Colors.AccentBorder or Colors.Accent) else nil,
+        StrokeColor = Colors.Border,
         StrokeTransparency = if isPrimary then 0.15 else nil,
         Blockable = true,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+        self._frame.BackgroundColor3 = Colors.Secondary
+        normalTransparency, hoverTransparency, pressedTransparency =
+            Create.GetRowTransparencies(self)
+        self._frame.BackgroundTransparency = normalTransparency
+    end
+
     local descLabel: TextLabel? = nil
-    if isPrimary and not hasDescription then
+    local actionPill: Frame? = nil
+    local actionPillStroke: UIStroke? = nil
+    if isPrimary and not hasDescription and not self._isSectionRow then
         local centerGroup = Create.Instance("Frame", {
             Name = "CenteredContent",
             BackgroundTransparency = 1,
@@ -1141,25 +1366,55 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
             end
         end
 
-        -- Icon
-        self._icon = Create.Instance("ImageLabel", {
-            Name = "Icon",
-            BackgroundTransparency = 1,
-            ImageColor3 = if isPrimary then Colors.Accent else Colors.TextDark,
-            Position = UDim2.new(
-                1,
-                -(Sizes.Button.IconRightOffset or 30),
-                0.5,
-                -((Sizes.Button.IconSize or 20) / 2)
-            ),
-            Size = UDim2.new(0, Sizes.Button.IconSize or 20, 0, Sizes.Button.IconSize or 20),
-            Parent = self._frame,
-        })
-        Create.ApplyIcon(self._icon, icon, ComponentIcons.Button)
+        -- Action control on the right (badge pill for Primary rows inside sections, crisp icon otherwise)
+        if isPrimary and self._isSectionRow then
+            actionPill = Create.Instance("Frame", {
+                Name = "ActionBadge",
+                BackgroundColor3 = Colors.Secondary,
+                BackgroundTransparency = 0.08,
+                BorderSizePixel = 0,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -10, 0.5, 0),
+                Size = UDim2.fromOffset(28, 22),
+                Parent = self._frame,
+            })
+            Create.Corner(actionPill, Sizes.Corner.Small or 6)
+            actionPillStroke = Create.Stroke(actionPill, Colors.Border, 0.22, 1)
 
-        Create.Instance("UIAspectRatioConstraint", {
-            Parent = self._icon,
-        })
+            self._icon = Create.Instance("ImageLabel", {
+                Name = "Icon",
+                BackgroundTransparency = 1,
+                ImageColor3 = Colors.Accent,
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(13, 13),
+                Parent = actionPill,
+            })
+            Create.ApplyIcon(self._icon, icon, ComponentIcons.Button)
+            Create.Instance("UIAspectRatioConstraint", {
+                Parent = self._icon,
+            })
+        else
+            self._icon = Create.Instance("ImageLabel", {
+                Name = "Icon",
+                BackgroundTransparency = 1,
+                ImageColor3 = Colors.Accent,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, if self._isSectionRow then -12 else -14, 0.5, 0),
+                Size = UDim2.new(
+                    0,
+                    if self._isSectionRow then 15 else (Sizes.Button.IconSize or 20),
+                    0,
+                    if self._isSectionRow then 15 else (Sizes.Button.IconSize or 20)
+                ),
+                Parent = self._frame,
+            })
+            Create.ApplyIcon(self._icon, icon, ComponentIcons.Button)
+
+            Create.Instance("UIAspectRatioConstraint", {
+                Parent = self._icon,
+            })
+        end
     end
 
     -- Click button
@@ -1195,19 +1450,21 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
     end)
 
     local function getNormalBgColor()
-        return if isPrimary then (Colors.AccentSurface or Colors.Secondary) else Colors.Secondary
+        return if isPrimary and not self._isSectionRow
+            then (Colors.AccentSurface or Colors.Secondary)
+            else Colors.Secondary
     end
 
     local function getNormalStrokeColor()
-        return if isPrimary then (Colors.AccentBorder or Colors.Accent) else Colors.Border
+        return Colors.Border
     end
 
     local function getHoverStrokeColor()
-        return Colors.AccentBorder or Colors.TextDark
+        return Colors.Border
     end
 
     local function getNormalIconColor()
-        return if isPrimary then Colors.Accent else Colors.TextDark
+        return Colors.Accent
     end
 
     self._hovered = false
@@ -1222,11 +1479,7 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
             Tween.Create(self._stroke, { Color = getHoverStrokeColor() }, "Fast")
         end
         if self._icon then
-            Tween.Create(
-                self._icon,
-                { ImageColor3 = if isPrimary then Colors.Accent else Colors.Text },
-                "Fast"
-            )
+            Tween.Create(self._icon, { ImageColor3 = Colors.Accent }, "Fast")
         end
     end)
 
@@ -1251,10 +1504,14 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
                 then getHoverStrokeColor()
                 else getNormalStrokeColor()
         end
+        if actionPill then
+            actionPill.BackgroundColor3 = Colors.Secondary
+        end
+        if actionPillStroke then
+            actionPillStroke.Color = Colors.Border
+        end
         if self._icon then
-            self._icon.ImageColor3 = if self._hovered and not isPrimary
-                then Colors.Text
-                else getNormalIconColor()
+            self._icon.ImageColor3 = Colors.Accent
         end
         if self._label then
             self._label.TextColor3 = Colors.Text
@@ -1358,6 +1615,11 @@ function Checkbox.new(parent: Instance, config: CheckboxConfig, window): Checkbo
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._checked = default
     self._callback = callback
 
@@ -1430,8 +1692,7 @@ function Checkbox.new(parent: Instance, config: CheckboxConfig, window): Checkbo
         Parent = self._frame,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(button.MouseEnter, function()
@@ -1642,6 +1903,13 @@ function ColorPicker.new(parent: Instance, config, window)
         Flag = config.Flag,
         Window = window,
     })
+
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+        normalBg, hoverBg = Create.GetRowTransparencies(self)
+        self._frame.BackgroundTransparency = normalBg
+    end
 
     self._callback = config.Callback or function() end
     self._defaultColor = defaultColor
@@ -2531,15 +2799,33 @@ function ContentSection.new(tab, config)
     local hasDescription = description ~= nil
     local actionText = sectionConfig.ActionText
     local actionCallback = sectionConfig.ActionCallback
-    local headerHeight = hasDescription and 42 or 22
+    local headerHeight = if hasDescription then 46 else 34
+
+    local sectionGrid = tab._sectionGrid
+    if not sectionGrid and type(tab._EnsureSectionGrid) == "function" then
+        sectionGrid = tab:_EnsureSectionGrid()
+    end
+    local targetParent = if sectionGrid and type(sectionGrid.GetAttachTarget) == "function"
+        then sectionGrid:GetAttachTarget()
+        else (tab._body or tab._content)
 
     local self = BaseComponent.new(ContentSection, {
-        Parent = tab._body or tab._content,
+        Parent = targetParent,
         Size = UDim2.new(1, 0, 0, 0),
-        BackgroundTransparency = 1,
-        Corner = false,
-        Stroke = false,
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        Corner = true,
+        CornerRadius = Sizes.Corner.Large or 12,
+        StrokeColor = Colors.Border,
+        StrokeTransparency = 0.18,
+        Shadow = {
+            Transparency = 0.48,
+            BlurRadius = 10,
+            Offset = UDim2.fromOffset(0, 3),
+            ShowBehindParent = false,
+        },
         Blockable = false,
+        SectionRow = false,
         Window = tab._window,
         Properties = {
             AutomaticSize = Enum.AutomaticSize.Y,
@@ -2547,11 +2833,17 @@ function ContentSection.new(tab, config)
         },
     })
 
+    if self._stroke then
+        self._stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner
+        self._stroke.LineJoinMode = Enum.LineJoinMode.Round
+    end
+
     self._tab = tab
     self._window = tab._window
     self._title = title
+    self._sectionConfig = sectionConfig
     self._elements = {}
-    Create.ListLayout(self._frame, 6)
+    Create.ListLayout(self._frame, 0)
 
     self._header = Create.Instance("Frame", {
         Name = "Header",
@@ -2561,6 +2853,22 @@ function ContentSection.new(tab, config)
         Parent = self._frame,
     })
 
+    self._icon = Create.Instance("ImageLabel", {
+        Name = "Icon",
+        BackgroundTransparency = 1,
+        ImageColor3 = Colors.Accent,
+        Position = UDim2.fromOffset(12, 10),
+        Size = UDim2.fromOffset(14, 14),
+        ScaleType = Enum.ScaleType.Fit,
+        Parent = self._header,
+    })
+    Create.ApplyIcon(
+        self._icon,
+        sectionConfig.Icon,
+        ComponentIcons.Tab or ComponentIcons.Button or "rbxassetid://10734898355"
+    )
+
+    local rightLabelInset = if actionText and actionText ~= "" then 116 else 44
     self._label = Create.Instance("TextLabel", {
         Name = "Title",
         FontFace = Fonts.Bold,
@@ -2568,12 +2876,18 @@ function ContentSection.new(tab, config)
         Text = formattedTitle,
         RichText = usesRichText,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         TextSize = 13,
-        Position = UDim2.new(0, 2, 0, 2),
-        Size = UDim2.new(1, -90, 0, 18),
+        Position = UDim2.fromOffset(32, 8),
+        Size = UDim2.new(1, -rightLabelInset, 0, 18),
         Parent = self._header,
     })
+
+    local fitTitleConn = Create.FitLabelText(self._label, 13, 10)
+    if fitTitleConn then
+        table.insert(self._connections, fitTitleConn)
+    end
 
     if actionText and actionText ~= "" then
         local actionBtn = Create.Instance("TextButton", {
@@ -2583,10 +2897,10 @@ function ContentSection.new(tab, config)
             Text = tostring(actionText),
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
-            TextSize = 12,
+            TextSize = 11,
             AnchorPoint = Vector2.new(1, 0),
-            Position = UDim2.new(1, -2, 0, 4),
-            Size = UDim2.new(0, 80, 0, 20),
+            Position = UDim2.new(1, -12, 0, 7),
+            Size = UDim2.new(0, 76, 0, 20),
             Parent = self._header,
         })
         self:Connect(actionBtn.MouseButton1Click, function()
@@ -2609,8 +2923,8 @@ function ContentSection.new(tab, config)
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         TextSize = Fonts.Size.Tiny,
-        Position = UDim2.new(0, 2, 0, 24),
-        Size = UDim2.new(1, -4, 0, Sizes.Component.DescriptionHeight or 14),
+        Position = UDim2.fromOffset(32, 26),
+        Size = UDim2.new(1, -44, 0, Sizes.Component.DescriptionHeight or 14),
         Visible = hasDescription,
         Parent = self._header,
     })
@@ -2618,10 +2932,10 @@ function ContentSection.new(tab, config)
     self._separator = Create.Instance("Frame", {
         Name = "Separator",
         BackgroundColor3 = Colors.Border,
-        BackgroundTransparency = 1,
+        BackgroundTransparency = 0.25,
         BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 0, 0),
-        Visible = false,
+        Size = UDim2.new(1, 0, 0, 1),
+        Visible = true,
         LayoutOrder = 1,
         Parent = self._frame,
     })
@@ -2634,8 +2948,28 @@ function ContentSection.new(tab, config)
         LayoutOrder = 2,
         Parent = self._frame,
     })
+    self._container:SetAttribute("SectionCardBody", true)
 
-    Create.ListLayout(self._container, 8)
+    Create.Padding(self._container, 4, 6, 6, 6)
+    Create.ListLayout(self._container, 2)
+
+    if sectionGrid and type(sectionGrid.RegisterSection) == "function" then
+        sectionGrid:RegisterSection(self, sectionConfig)
+    end
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Background
+        if self._stroke then
+            self._stroke.Color = Colors.Border
+        end
+        self._icon.ImageColor3 = Colors.Accent
+        local updatedText, updatedRich = formatSectionTitle(sectionConfig.Prefix, title)
+        self._label.RichText = updatedRich
+        self._label.Text = updatedText
+        self._label.TextColor3 = Colors.Text
+        self._description.TextColor3 = Colors.TextDark
+        self._separator.BackgroundColor3 = Colors.Border
+    end)
 
     return self
 end
@@ -3136,6 +3470,11 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = if hasDescription then 46 else 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._options = options
     self._optionIcons = optionIcons
     self._defaultOptionIcon = config.DefaultOptionIcon or OPTION_DEFAULT_ICON
@@ -3151,7 +3490,8 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
     self._targetPopupPos = UDim2.new()
     self._popupOpenUp = false
     self._name = name
-    self._inline = (config.Inline == true or config.FullWidth == true) and not hasDescription
+    self._inline = (config.FullWidth == true or (config.Inline == true and not self._isSectionRow))
+        and not hasDescription
 
     self._label = Create.ComponentLabel(
         self._frame,
@@ -3194,10 +3534,8 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         BackgroundTransparency = if self._inline
             then 1
             else (CommonDefaults.ControlTransparency or 0.04),
-        AnchorPoint = if self._inline then Vector2.zero else Vector2.new(0, 0.5),
-        Position = if self._inline
-            then UDim2.fromOffset(0, 0)
-            else UDim2.new(1, -(DropdownSizes.DisplayRightOffset or 145), 0.5, 0),
+        AnchorPoint = if self._inline then Vector2.zero else Vector2.new(1, 0.5),
+        Position = if self._inline then UDim2.fromOffset(0, 0) else UDim2.new(1, -10, 0.5, 0),
         BorderSizePixel = 0,
         Size = if self._inline
             then UDim2.fromScale(1, 1)
@@ -3205,11 +3543,38 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
                 0,
                 DropdownSizes.DisplayWidth or 135,
                 0,
-                DropdownSizes.DisplayHeight or 26
+                if self._isSectionRow then 24 else (DropdownSizes.DisplayHeight or 26)
             ),
         ZIndex = DropdownLayers.Display or 2,
         Parent = self._frame,
     })
+
+    if not self._inline then
+        local function syncResponsiveDropdown()
+            if not self._frame or not self._frame.Parent or not self._display then
+                return
+            end
+            local absW = self._frame.AbsoluteSize.X
+            if absW <= 0 then
+                return
+            end
+            local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+            local displayW =
+                math.clamp(math.floor(logicalW * 0.44), 86, DropdownSizes.DisplayWidth or 135)
+            local displayH = if self._isSectionRow then 24 else (DropdownSizes.DisplayHeight or 26)
+            self._display.Size = UDim2.fromOffset(displayW, displayH)
+            self._display.Position = UDim2.new(1, -10, 0.5, 0)
+            local padRight = displayW + 22
+            if self._label then
+                self._label.Size = UDim2.new(1, -padRight, 0, Sizes.Component.LabelHeight or 20)
+            end
+            if descLabel then
+                descLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.DescriptionHeight or 14)
+            end
+        end
+        self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncResponsiveDropdown)
+        task.defer(syncResponsiveDropdown)
+    end
 
     if not self._inline then
         Create.Corner(self._display, Sizes.Corner.Medium)
@@ -3287,8 +3652,7 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         end
     end)
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
     self._optionEntries = {}
 
@@ -4372,7 +4736,7 @@ function DynamicIsland.new(config: DynamicIslandConfig?)
     self._icon = config.Icon
         or (if self._window and self._window._logo then self._window._logo else nil)
         or WindowIcons.Logo
-        or "rbxassetid://94586681223401"
+        or "rbxassetid://72589331068814"
     self._executorName = config.CustomChip or config.Executor or detectExecutorName()
     self._baseWidth = config.Width or IslandSizes.Width or 516
     self._compactHeight = config.CompactHeight or IslandSizes.CompactHeight or 46
@@ -4811,22 +5175,16 @@ function DynamicIsland:_BuildGui()
     )
     leftLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
-    -- Library icon tile + status indicator dot
-    local iconSize = IslandSizes.IconSize or 28
+    -- Library icon (borderless, crisp {0, 34}, {0, 34} without status signal dot)
+    local iconSize = 34
     self._iconTile = Create.Instance("Frame", {
         Name = "IconTile",
-        BackgroundColor3 = Colors.Secondary,
-        BackgroundTransparency = 0.04,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(iconSize, iconSize),
         LayoutOrder = 1,
         ZIndex = baseZ + 2,
         Parent = self._leftRow,
-    })
-    Create.Corner(self._iconTile, IslandSizes.IconCorner or 8)
-    self._iconStroke = Create.Stroke(self._iconTile, Colors.Border, 0.15, 1, {
-        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-        LineJoinMode = Enum.LineJoinMode.Round,
     })
 
     self._iconImage = Create.Instance("ImageLabel", {
@@ -4834,36 +5192,12 @@ function DynamicIsland:_BuildGui()
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(34, 34),
         ScaleType = Enum.ScaleType.Fit,
         ZIndex = baseZ + 3,
         Parent = self._iconTile,
     })
-    Create.ApplyIcon(self._iconImage, self._icon, "rbxassetid://94586681223401")
-
-    self._indicatorCutout = Create.Instance("Frame", {
-        Name = "StatusCutout",
-        BackgroundColor3 = Colors.Background,
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(0.65, 0.65),
-        Position = UDim2.fromScale(1, 1),
-        Size = UDim2.fromOffset(9, 9),
-        ZIndex = baseZ + 4,
-        Parent = self._iconTile,
-    })
-    Create.Corner(self._indicatorCutout, Sizes.Corner.Full or 100)
-
-    self._indicatorDot = Create.Instance("Frame", {
-        Name = "StatusDot",
-        BackgroundColor3 = self:_ResolveIndicatorColor(self._indicatorState),
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(5, 5),
-        ZIndex = baseZ + 5,
-        Parent = self._indicatorCutout,
-    })
-    Create.Corner(self._indicatorDot, Sizes.Corner.Full or 100)
+    Create.ApplyIcon(self._iconImage, self._icon, "rbxassetid://72589331068814")
 
     -- Library name
     self._titleLabel = Create.Instance("TextLabel", {
@@ -6193,10 +6527,15 @@ function DynamicIsland:ApplyTheme()
         then (Colors.AccentBorder or Colors.Border)
         else Colors.Border
 
-    self._iconTile.BackgroundColor3 = Colors.Secondary
-    self._iconStroke.Color = Colors.Border
-    self._indicatorCutout.BackgroundColor3 = Colors.Background
-    self._indicatorDot.BackgroundColor3 = self:_ResolveIndicatorColor(self._indicatorState)
+    if self._iconStroke then
+        self._iconStroke.Color = Colors.Border
+    end
+    if self._indicatorCutout then
+        self._indicatorCutout.BackgroundColor3 = Colors.Background
+    end
+    if self._indicatorDot then
+        self._indicatorDot.BackgroundColor3 = self:_ResolveIndicatorColor(self._indicatorState)
+    end
 
     self._titleLabel.TextColor3 = Colors.Text
     self._timeLabel.TextColor3 = Colors.Text
@@ -6513,7 +6852,7 @@ end
 function DynamicIsland:SetIcon(icon: (string | number)?)
     self._icon = icon
     if self._iconImage and self._iconImage.Parent then
-        Create.ApplyIcon(self._iconImage, icon, "rbxassetid://94586681223401")
+        Create.ApplyIcon(self._iconImage, icon, "rbxassetid://72589331068814")
     end
 end
 
@@ -7202,6 +7541,11 @@ function Keybind.new(parent: Instance, config, window)
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._titleLabel = Create.ComponentLabel(self._frame, name, hasDescription, 90)
 
     local descLabel = Create.Description(
@@ -7329,8 +7673,7 @@ function Keybind.new(parent: Instance, config, window)
         end
     end
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
@@ -7487,7 +7830,11 @@ function Paragraph.new(parent: Instance, config)
         Parent = self._frame,
     })
 
-    Create.Padding(bodyFrame, 10, 10, 12, 12)
+    if self._isSectionRow then
+        Create.Padding(bodyFrame, 6, 8, 10, 10)
+    else
+        Create.Padding(bodyFrame, 10, 10, 12, 12)
+    end
 
     local iconName = config and config.Icon
     if iconName ~= nil then
@@ -7653,7 +8000,6 @@ Slider.__index = Slider
 setmetatable(Slider, { __index = BaseComponent })
 local SliderDefaults = Defaults.Slider
 local ComponentDefaults = Defaults.Components or {}
-local CommonDefaults = ComponentDefaults.Common or {}
 local SliderComponentDefaults = ComponentDefaults.Slider or {}
 
 export type SliderConfig = {
@@ -7752,6 +8098,12 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Window = window,
     })
 
+    local isSectionRow = self._isSectionRow == true
+    if isSectionRow then
+        height = if hasDescription then 56 else 44
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._min = min
     self._max = max
     self._increment = increment
@@ -7759,14 +8111,19 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     self._callback = config.Callback or function() end
     self._dragging = false
 
-    local trackPadding = Sizes.Slider.TrackHorizontalPadding or 12
-    local headerTop = if hasDescription
-        then (Sizes.Slider.HeaderTopWithDescription or 6)
+    local trackPadding = if isSectionRow
+        then (Sizes.Component.LabelLeft or 10)
+        else (Sizes.Slider.TrackHorizontalPadding or 12)
+    local headerTop = if isSectionRow
+        then 6
+        elseif hasDescription then (Sizes.Slider.HeaderTopWithDescription or 6)
         else (Sizes.Slider.HeaderTop or 7)
     local valueWidth = Sizes.Slider.ValueWidth or 44
-    local valueRightOffset = Sizes.Slider.ValueRightOffset or 56
+    local valueRightOffset = if isSectionRow
+        then (valueWidth + trackPadding)
+        else (Sizes.Slider.ValueRightOffset or 56)
 
-    -- Top row: Title left + Value readout right (never overlaps slider track below)
+    -- Top row: Label left + Value readout right, description middle, track below
     local label = Create.ComponentLabel(
         self._frame,
         name,
@@ -7779,11 +8136,16 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     label.TextTruncate = Enum.TextTruncate.AtEnd
     self._label = label
 
-    -- Description (optional middle line)
+    -- Description (optional middle line between title and track)
     local descLabel = Create.Description(
         self._frame,
         description,
-        UDim2.new(0, trackPadding, 0, Sizes.Slider.DescriptionTop or 24),
+        UDim2.new(
+            0,
+            trackPadding,
+            0,
+            if isSectionRow then 22 else (Sizes.Slider.DescriptionTop or 24)
+        ),
         UDim2.new(1, -(trackPadding * 2), 0, Sizes.Component.DescriptionHeight or 14)
     )
 
@@ -7813,9 +8175,10 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
     })
 
     -- Bottom row: full-width slider track below title (and description when present)
-    local trackHeight = Sizes.Slider.TrackHeight or 5
-    local trackTop = if hasDescription
-        then (Sizes.Slider.TrackTopWithDescription or 45)
+    local trackHeight = if isSectionRow then 4 else (Sizes.Slider.TrackHeight or 5)
+    local trackTop = if isSectionRow
+        then (if hasDescription then 43 else 30)
+        elseif hasDescription then (Sizes.Slider.TrackTopWithDescription or 45)
         else (Sizes.Slider.TrackTop or 31)
     self._track = Create.Instance("Frame", {
         Name = "Track",
@@ -7861,8 +8224,7 @@ function Slider.new(parent: Instance, config: SliderConfig, window): SliderObjec
         Parent = self._thumb,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
@@ -8676,8 +9038,18 @@ function Tab:CreateSubTab(name: string)
         _content = subContent,
         _body = subBody,
         _elements = {},
+        _sectionGrid = nil,
         _pill = pill,
     }
+
+    subTab._EnsureSectionGrid = function(targetSubTab)
+        if not targetSubTab._sectionGrid then
+            targetSubTab._sectionGrid = Bento.SectionGrid(subBody, ownerTab._window, {
+                LayoutOrder = 2,
+            })
+        end
+        return targetSubTab._sectionGrid
+    end
 
     local function addSubEl(el)
         table.insert(subTab._elements, el)
@@ -8831,6 +9203,10 @@ function Tab:CreateSubTab(name: string)
             end
         end
         table.clear(subTab._elements)
+        if subTab._sectionGrid then
+            subTab._sectionGrid:Destroy()
+            subTab._sectionGrid = nil
+        end
         subContent:Destroy()
         pill:Destroy()
     end
@@ -8870,6 +9246,15 @@ end
 -- Content helpers
 function Tab:GetContent()
     return self._content
+end
+
+function Tab:_EnsureSectionGrid()
+    if not self._sectionGrid then
+        self._sectionGrid = Bento.SectionGrid(self._content, self._window, {
+            LayoutOrder = 2,
+        })
+    end
+    return self._sectionGrid
 end
 
 function Tab:CreateSection(config)
@@ -8973,6 +9358,11 @@ function Tab:Destroy()
     end
     table.clear(self._elements)
 
+    if self._sectionGrid then
+        self._sectionGrid:Destroy()
+        self._sectionGrid = nil
+    end
+
     if self._content then
         self._content:Destroy()
     end
@@ -8991,7 +9381,6 @@ local Colors = __require("Constants.Colors")
 local Sizes = __require("Constants.Sizes")
 local Fonts = __require("Constants.Fonts")
 local Defaults = __require("Constants.Defaults")
-local Icons = __require("Constants.Icons")
 
 local TextBox = {}
 TextBox.__index = TextBox
@@ -8999,7 +9388,6 @@ setmetatable(TextBox, { __index = BaseComponent })
 local ComponentDefaults = Defaults.Components or {}
 local CommonDefaults = ComponentDefaults.Common or {}
 local TextBoxDefaults = ComponentDefaults.TextBox or {}
-local ComponentIcons = Icons.Components or {}
 local TextBoxSizes = Sizes.TextBox or {}
 
 export type TextBoxConfig = {
@@ -9023,8 +9411,6 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
     local placeholder = config.Placeholder or TextBoxDefaults.Placeholder or "Enter text..."
     local description = Create.GetDescription(config)
     local hasDescription = description ~= nil
-    local inline = (config.Inline == true or config.FullWidth == true or name == "")
-        and not hasDescription
     local height = hasDescription
             and (TextBoxSizes.HeightWithDescription or CommonDefaults.HeightWithDescription or 50)
         or Sizes.TextBox.Height
@@ -9036,6 +9422,16 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         Flag = config.Flag,
         Window = window,
     })
+
+    local inline = (
+        config.FullWidth == true
+        or name == ""
+        or (config.Inline == true and not self._isSectionRow)
+    ) and not hasDescription
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
 
     self._callback = config.Callback or function() end
     self._text = tostring(config.Default or TextBoxDefaults.DefaultText or "")
@@ -9083,14 +9479,9 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -(TextBoxSizes.IconRightOffset or 165), 0.5, 0),
         Size = UDim2.new(0, TextBoxSizes.IconSize or 18, 0, TextBoxSizes.IconSize or 18),
-        Visible = not inline,
+        Visible = false,
         Parent = self._frame,
     })
-    if not inline then
-        Create.ApplyIcon(self._icon, nil, ComponentIcons.TextBox)
-    else
-        self._icon.Visible = false
-    end
 
     self._container = Create.Instance("Frame", {
         Name = "TextBoxContainer",
@@ -9137,8 +9528,35 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         Parent = self._container,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    if not inline then
+        local function syncResponsiveTextBox()
+            if not self._frame or not self._frame.Parent or not self._container then
+                return
+            end
+            local absW = self._frame.AbsoluteSize.X
+            if absW <= 0 then
+                return
+            end
+            local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+            local inputW =
+                math.clamp(math.floor(logicalW * 0.44), 86, Sizes.TextBox.InputWidth or 145)
+            local inputH = if self._isSectionRow then 24 else (TextBoxSizes.InputHeight or 26)
+            self._container.Size = UDim2.fromOffset(inputW, inputH)
+            self._container.Position = UDim2.new(1, -(TextBoxSizes.InputRightOffset or 10), 0.5, 0)
+            if self._icon then
+                self._icon.Visible = false
+            end
+            local padRight = inputW + 20
+            self._label.Size = UDim2.new(1, -padRight, 0, Sizes.Component.LabelHeight or 20)
+            if descLabel then
+                descLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.DescriptionHeight or 14)
+            end
+        end
+        self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncResponsiveTextBox)
+        task.defer(syncResponsiveTextBox)
+    end
+
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()
@@ -9354,6 +9772,11 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._enabled = default
     self._callback = callback
     self._switchWidth = Sizes.Toggle.Width or 36
@@ -9484,8 +9907,7 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Parent = self._frame,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(button.MouseEnter, function()
@@ -11886,7 +12308,7 @@ local Icons = {
         Search = "rbxassetid://128765590084906",
         Help = "rbxassetid://10709775704",
         Settings = "rbxassetid://11293977610",
-        Logo = "rbxassetid://94586681223401",
+        Logo = "rbxassetid://72589331068814",
     },
 
     Components = {
@@ -12028,8 +12450,18 @@ local Sizes = {
 
     -- Minimum window size (for resizing)
     MinWindow = {
-        Width = 600,
-        Height = 380,
+        Width = 420,
+        Height = 340,
+    },
+
+    -- Responsive 2-column section card grid thresholds
+    SectionGrid = {
+        CollapseWidth = 460,
+        WideThreshold = 600,
+        ColumnGap = 12,
+        CompactColumnGap = 8,
+        RowGap = 12,
+        CompactRowGap = 8,
     },
 
     -- Maximum window size (for resizing)
@@ -12627,18 +13059,23 @@ export type BaseConfig = {
     StrokeThickness: number?,
     Shadow: (boolean | { [string]: any })?,
     Blockable: boolean?,
+    SectionRow: boolean?,
+    SectionForceBackground: boolean?,
+    ForceStroke: boolean?,
     Flag: string?,
     Window: any?,
 }
 
-local function buildFrameProperties(config: BaseConfig): { [string]: any }
+local function buildFrameProperties(config: BaseConfig, isSectionRow: boolean): { [string]: any }
+    local defaultBgTrans = if isSectionRow and not config.SectionForceBackground
+        then 1
+        elseif config.BackgroundTransparency ~= nil then config.BackgroundTransparency
+        else CommonDefaults.SurfaceTransparency or 0.1
     local frameProperties = {
         Name = RandomString.new(),
         PreserveName = true,
         BackgroundColor3 = config.BackgroundColor3 or Colors.Secondary,
-        BackgroundTransparency = if config.BackgroundTransparency ~= nil
-            then config.BackgroundTransparency
-            else CommonDefaults.SurfaceTransparency or 0.1,
+        BackgroundTransparency = defaultBgTrans,
         BorderSizePixel = 0,
         Size = config.Size or UDim2.new(1, 0, 0, 44),
         Parent = config.Parent,
@@ -12662,19 +13099,30 @@ function BaseComponent.new(classTable: any?, config: BaseConfig)
         setmetatable(classTable, { __index = BaseComponent })
     end
 
+    local isSectionRow = config.SectionRow ~= false and Create.IsSectionRowParent(config.Parent)
+
     local self = setmetatable({}, classTable or BaseComponent)
     self._connections = {}
     self._blocked = false
+    self._isSectionRow = isSectionRow
     self._flag = config.Flag
     self._window = config.Window
 
-    self._frame = Create.Instance(config.Class or "Frame", buildFrameProperties(config))
+    self._frame =
+        Create.Instance(config.Class or "Frame", buildFrameProperties(config, isSectionRow))
 
     if config.Corner ~= false then
-        Create.Corner(self._frame, config.CornerRadius or Sizes.Corner.Large)
+        local radius = if isSectionRow
+            then (config.CornerRadius or Sizes.Corner.Medium or 8)
+            else (config.CornerRadius or Sizes.Corner.Large)
+        Create.Corner(self._frame, radius)
     end
 
-    if config.Stroke ~= false then
+    local useStroke = if isSectionRow
+        then (config.ForceStroke == true and config.Stroke ~= false)
+        else (config.Stroke ~= false)
+
+    if useStroke then
         self._stroke = Create.Stroke(
             self._frame,
             config.StrokeColor,
@@ -12683,11 +13131,13 @@ function BaseComponent.new(classTable: any?, config: BaseConfig)
         )
     end
 
-    local bgTransparency = if config.BackgroundTransparency ~= nil
-        then config.BackgroundTransparency
+    local bgTransparency = if isSectionRow and not config.SectionForceBackground
+        then 1
+        elseif config.BackgroundTransparency ~= nil then config.BackgroundTransparency
         else CommonDefaults.SurfaceTransparency or 0.1
-    local shouldAttachShadow = if config.Shadow ~= nil
-        then config.Shadow ~= false
+    local shouldAttachShadow = if isSectionRow
+        then false
+        elseif config.Shadow ~= nil then config.Shadow ~= false
         else (config.Stroke ~= false and bgTransparency < 1)
 
     if shouldAttachShadow then
@@ -13707,6 +14157,7 @@ export type WindowConfig = {
     ToggleKey: Enum.KeyCode?,
     ConfigFolder: string?,
     ClampToViewport: boolean?,
+    UnlockMouse: boolean?,
     Parent: Instance?,
 }
 
@@ -13882,7 +14333,7 @@ function Window.new(config: WindowConfig?)
     self._helpText = config.HelpText
     self._onHelp = config.OnHelp
     self._onSettings = config.OnSettings
-    self._logo = config.Logo or "rbxassetid://94586681223401"
+    self._logo = config.Logo or WindowIcons.Logo or "rbxassetid://72589331068814"
     self._clampToViewport = clampToViewport
     self._size = resolvedSize
     self._minSize = minSize
@@ -13892,6 +14343,14 @@ function Window.new(config: WindowConfig?)
     self._configFolder = SanitizeConfigName(config.ConfigFolder or self._title)
     self._visible = true
     self._minimized = false
+    self._unlockMouse = if config.UnlockMouse == nil then true else (config.UnlockMouse == true)
+    self._savedMouseBehavior = nil
+    self._savedMouseIconEnabled = nil
+    self._mouseUnlockedActive = false
+    self._mouseGuardConn = nil
+    self._spotlightOpen = false
+    self._spotlightMatches = {}
+    self._clickingSpotlightResult = false
     self._settingsOpen = false
     self._settingsHovered = false
     self._previousTabBeforeSettings = nil
@@ -13939,6 +14398,8 @@ function Window.new(config: WindowConfig?)
     if self._dashboardTab then
         self:SelectTab(self._dashboardTab)
     end
+
+    self:_ApplyMouseUnlockState(true)
 
     return self
 end
@@ -14066,6 +14527,24 @@ function Window:_CreateGui()
         Parent = self._container,
     })
 
+    -- Invisible zero-size Modal button to release FPS/First-Person cursor locks while open
+    self._modalUnlocker = Create.Instance("TextButton", {
+        Name = "ModalMouseUnlocker",
+        Text = "",
+        AutoButtonColor = false,
+        Active = false,
+        Selectable = false,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(0, 0),
+        Visible = self._unlockMouse == true,
+        ZIndex = 0,
+        Parent = self._container,
+    })
+    pcall(function()
+        (self._modalUnlocker :: any).Modal = self._unlockMouse == true
+    end)
+
     -- Smooth fade veil used during minimize/restore transitions
     self._minimizeVeil = Create.Instance("Frame", {
         Name = "MinimizeVeil",
@@ -14080,23 +14559,18 @@ function Window:_CreateGui()
     })
     Create.Corner(self._minimizeVeil, Sizes.Corner.Window)
 
-    -- Top-left library logo icon + library title block
+    -- Top-left library logo icon (borderless, aligned to sidebar icon line) + title block
     local resolvedSubtitle = self._subtitle or "acrylic.library"
 
     local logoHolder = Create.Instance("Frame", {
         Name = "HeaderLogoFrame",
-        BackgroundColor3 = Colors.Secondary,
-        BackgroundTransparency = 0.05,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        Position = UDim2.new(0, 14, 0, 11),
-        Size = UDim2.new(0, 34, 0, 34),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(37, 29),
+        Size = UDim2.fromOffset(34, 34),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
         Parent = self._container,
-    })
-    Create.Corner(logoHolder, Sizes.Corner.Large or 10)
-    Create.Stroke(logoHolder, Colors.Border, 0.12, 1, {
-        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-        LineJoinMode = Enum.LineJoinMode.Round,
     })
 
     self._logoIcon = Create.Instance("ImageLabel", {
@@ -14104,8 +14578,8 @@ function Window:_CreateGui()
         BackgroundTransparency = 1,
         Image = "",
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.new(1, -10, 1, -10),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(1.3, 1.3),
         ScaleType = Enum.ScaleType.Fit,
         ZIndex = (WindowLayers.TopBarControls or 6) + 2,
         Parent = logoHolder,
@@ -14118,11 +14592,11 @@ function Window:_CreateGui()
         TextColor3 = Colors.Text,
         Text = self._title,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 56, 0, 11),
+        Position = UDim2.new(0, 62, 0, 11),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextSize = 14,
-        Size = UDim2.new(0, 112, 0, 18),
+        Size = UDim2.new(0, 106, 0, 18),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
         Parent = self._container,
     })
@@ -14133,30 +14607,31 @@ function Window:_CreateGui()
         TextColor3 = Colors.TextDark,
         Text = resolvedSubtitle,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 56, 0, 29),
+        Position = UDim2.new(0, 62, 0, 29),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextSize = 11,
-        Size = UDim2.new(0, 112, 0, 15),
+        Size = UDim2.new(0, 106, 0, 15),
         ZIndex = (WindowLayers.TopBarControls or 6) + 1,
         Parent = self._container,
     })
 
-    -- Topbar pill search bar
+    -- Topbar pill search bar (auto-adapts width and collapses into an icon on narrow windows)
     local searchFrame = Create.Instance("Frame", {
         Name = "HeaderSearchFrame",
         Active = true,
         BackgroundColor3 = Colors.Canvas or Colors.Secondary,
         BackgroundTransparency = 0.06,
         BorderSizePixel = 0,
+        ClipsDescendants = true,
         Position = UDim2.new(0, 174, 0, 13),
         Size = UDim2.new(0, 250, 0, 30),
-        ZIndex = (WindowLayers.TopBarControls or 6) + 1,
+        ZIndex = (WindowLayers.TopBarControls or 6) + 3,
         Parent = self._container,
     })
     Create.Corner(searchFrame, Sizes.Corner.Full)
     local searchStroke = Create.Stroke(searchFrame, Colors.Border, 0.2, 1)
-    Create.Shadow(searchFrame, {
+    local searchShadow = Create.Shadow(searchFrame, {
         Transparency = 0.52,
         BlurRadius = 8,
         Offset = UDim2.fromOffset(0, 2),
@@ -14170,7 +14645,7 @@ function Window:_CreateGui()
         AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, 11, 0.5, 0),
         Size = UDim2.new(0, 14, 0, 14),
-        ZIndex = (WindowLayers.TopBarControls or 6) + 2,
+        ZIndex = (WindowLayers.TopBarControls or 6) + 4,
         Parent = searchFrame,
     })
     Create.ApplyIcon(searchIcon, WindowIcons.Search)
@@ -14189,9 +14664,59 @@ function Window:_CreateGui()
         TextSize = 12,
         Position = UDim2.new(0, 32, 0, 0),
         Size = UDim2.new(1, -40, 1, 0),
-        ZIndex = (WindowLayers.TopBarControls or 6) + 2,
+        ZIndex = (WindowLayers.TopBarControls or 6) + 4,
         Parent = searchFrame,
     })
+
+    local searchTrigger = Create.Instance("TextButton", {
+        Name = "HeaderSearchTrigger",
+        Text = CommonDefaults.EmptyText or "",
+        AutoButtonColor = false,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Visible = false,
+        ZIndex = (WindowLayers.TopBarControls or 6) + 5,
+        Parent = searchFrame,
+    })
+
+    self._searchFrame = searchFrame
+    self._searchStroke = searchStroke
+    self._searchShadow = searchShadow
+    self._searchIcon = searchIcon
+    self._searchTrigger = searchTrigger
+    self._compactSearchOpen = false
+    self._compactSearchHover = false
+
+    table.insert(
+        self._connections,
+        searchTrigger.MouseEnter:Connect(function()
+            self._compactSearchHover = true
+            Tween.Create(searchIcon, { ImageColor3 = Colors.Text }, "Fast")
+            Tween.Create(searchFrame, { BackgroundTransparency = 0.04 }, "Fast")
+            Tween.Create(searchStroke, { Transparency = 0.15 }, "Fast")
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        searchTrigger.MouseLeave:Connect(function()
+            self._compactSearchHover = false
+            local hasText = self._searchBox ~= nil and self._searchBox.Text ~= ""
+            Tween.Create(
+                searchIcon,
+                { ImageColor3 = if hasText then Colors.Accent else Colors.TextDark },
+                "Fast"
+            )
+            self:_SyncTopBarLayout()
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        searchTrigger.MouseButton1Click:Connect(function()
+            self:_OpenSpotlightSearch()
+        end)
+    )
 
     table.insert(
         self._connections,
@@ -14205,7 +14730,16 @@ function Window:_CreateGui()
         self._connections,
         self._searchBox.FocusLost:Connect(function()
             Tween.Create(searchStroke, { Color = Colors.Border, Transparency = 0.2 }, "Fast")
-            Tween.Create(searchIcon, { ImageColor3 = Colors.TextDark }, "Fast")
+            local hasText = self._searchBox ~= nil and self._searchBox.Text ~= ""
+            Tween.Create(
+                searchIcon,
+                { ImageColor3 = if hasText then Colors.Accent else Colors.TextDark },
+                "Fast"
+            )
+            if self._compactSearchOpen then
+                self._compactSearchOpen = false
+                self:_SyncTopBarLayout(nil, true)
+            end
         end)
     )
 
@@ -14231,6 +14765,7 @@ function Window:_CreateGui()
     self:_CreateContentArea()
     -- Controls are created after content so resize stays above scroll layers.
     self:_CreateWindowControls()
+    self:_CreateSpotlightSearch()
 
     -- Make draggable with smart alignment snap guides
     self._dragConnection = Draggable.Enable(self._container, self._topBarDragArea, {
@@ -14687,7 +15222,7 @@ function Window:_CreateContentArea()
     })
 
     Create.ListLayout(self._contentContainer, 12)
-    Create.Padding(self._contentContainer, 10, 12, 18, 18)
+    self._contentPadding = Create.Padding(self._contentContainer, 10, 12, 18, 18)
 
     self._popupLayer = Create.Instance("Frame", {
         Name = "PopupLayer",
@@ -14790,6 +15325,7 @@ function Window:_SetupResize()
 
                     self._container.Size = UDim2.new(0, newWidth, 0, newHeight)
                     self._originalHeight = newHeight
+                    self:_SyncResponsivePadding(newWidth)
                 end)
                 table.insert(self._connections, renderConn)
 
@@ -14880,6 +15416,963 @@ function Window:_ComputeViewportScale(): (number, number, number, number)
     return fitScale, marginX, topMargin, bottomMargin
 end
 
+function Window:_ApplyMouseUnlockState(shouldUnlock: boolean)
+    if self._destroyed then
+        shouldUnlock = false
+    end
+
+    local uis = Services.UserInputService
+    local active = shouldUnlock == true and self._unlockMouse == true
+
+    if self._modalUnlocker and self._modalUnlocker.Parent then
+        self._modalUnlocker.Visible = active
+        pcall(function()
+            (self._modalUnlocker :: any).Modal = active
+        end)
+    end
+
+    if active then
+        if not self._mouseUnlockedActive then
+            pcall(function()
+                self._savedMouseBehavior = uis.MouseBehavior
+                self._savedMouseIconEnabled = uis.MouseIconEnabled
+            end)
+            self._mouseUnlockedActive = true
+        end
+
+        pcall(function()
+            uis.MouseBehavior = Enum.MouseBehavior.Default
+            uis.MouseIconEnabled = true
+        end)
+
+        if not self._mouseGuardConn then
+            self._mouseGuardConn = Services.RunService.RenderStepped:Connect(function()
+                if
+                    self._destroyed
+                    or not self._visible
+                    or self._minimized
+                    or not self._unlockMouse
+                then
+                    return
+                end
+                if not uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+                    if uis.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                        self._savedMouseBehavior = Enum.MouseBehavior.LockCenter
+                        uis.MouseBehavior = Enum.MouseBehavior.Default
+                    end
+                    if not uis.MouseIconEnabled then
+                        self._savedMouseIconEnabled = false
+                        uis.MouseIconEnabled = true
+                    end
+                end
+            end)
+        end
+    else
+        if self._mouseGuardConn then
+            self._mouseGuardConn:Disconnect()
+            self._mouseGuardConn = nil
+        end
+
+        if self._mouseUnlockedActive then
+            self._mouseUnlockedActive = false
+            local restoreBehavior = self._savedMouseBehavior
+            local restoreIcon = self._savedMouseIconEnabled
+            self._savedMouseBehavior = nil
+            self._savedMouseIconEnabled = nil
+
+            pcall(function()
+                if restoreBehavior ~= nil then
+                    uis.MouseBehavior = restoreBehavior
+                end
+                if restoreIcon ~= nil then
+                    uis.MouseIconEnabled = restoreIcon
+                end
+            end)
+        end
+    end
+end
+
+function Window:SetUnlockMouse(enabled: boolean)
+    self._unlockMouse = enabled == true
+    self:_ApplyMouseUnlockState(self._visible and not self._minimized)
+end
+
+function Window:_CreateSpotlightSearch()
+    local overlayZ = (WindowLayers.ResizeHandle or 1000) + 10
+
+    local overlay = Create.Instance("Frame", {
+        Name = "SpotlightSearchOverlay",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        Visible = false,
+        ClipsDescendants = true,
+        ZIndex = overlayZ,
+        Parent = self._container,
+    })
+    Create.Corner(overlay, Sizes.Corner.Window)
+
+    local backdrop = Create.Instance("TextButton", {
+        Name = "SpotlightBackdrop",
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = overlayZ,
+        Parent = overlay,
+    })
+    Create.Corner(backdrop, Sizes.Corner.Window)
+    Create.Gradient(backdrop, {
+        Color = ColorSequence.new(
+            Colors.SurfaceElevated or Color3.fromRGB(28, 28, 28),
+            Colors.Background
+        ),
+        Rotation = 90,
+    })
+
+    local centerStage = Create.Instance("Frame", {
+        Name = "SpotlightCenter",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.45),
+        Size = UDim2.new(0.86, 0, 0, 220),
+        ZIndex = overlayZ + 2,
+        Parent = overlay,
+    })
+
+    local hintLabel = Create.Instance("TextLabel", {
+        Name = "SpotlightHint",
+        FontFace = Fonts.Medium,
+        Text = "TYPE TO SEARCH",
+        TextColor3 = Colors.TextFade,
+        TextSize = 10,
+        TextTransparency = 1,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.new(1, 0, 0, 14),
+        ZIndex = overlayZ + 3,
+        Parent = centerStage,
+    })
+
+    local displayHost = Create.Instance("Frame", {
+        Name = "SpotlightDisplayHost",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 20),
+        Size = UDim2.new(1, 0, 0, 44),
+        ZIndex = overlayZ + 3,
+        Parent = centerStage,
+    })
+
+    local placeholderLbl = Create.Instance("TextLabel", {
+        Name = "SpotlightPlaceholder",
+        FontFace = Fonts.Light,
+        Text = "Search components, tabs, settings...",
+        TextColor3 = Colors.TextDark,
+        TextSize = 18,
+        TextTransparency = 1,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.new(1, -16, 1, 0),
+        ZIndex = overlayZ + 3,
+        Parent = displayHost,
+    })
+
+    local typedGroup = Create.Instance("Frame", {
+        Name = "SpotlightTypedGroup",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 38),
+        ZIndex = overlayZ + 4,
+        Parent = displayHost,
+    })
+    local typedLayout =
+        Create.ListLayout(typedGroup, 3, Enum.SortOrder.LayoutOrder, Enum.FillDirection.Horizontal)
+    typedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    typedLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+    local typedLabel = Create.Instance("TextLabel", {
+        Name = "SpotlightTypedText",
+        FontFace = Fonts.Bold,
+        Text = "",
+        TextColor3 = Colors.Text,
+        TextSize = 24,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.fromOffset(0, 34),
+        LayoutOrder = 1,
+        ZIndex = overlayZ + 4,
+        Parent = typedGroup,
+    })
+    local typedConstraint = Create.Instance("UISizeConstraint", {
+        MaxSize = Vector2.new(320, 36),
+        Parent = typedLabel,
+    })
+    local typedScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = typedLabel,
+    })
+
+    local caretBar = Create.Instance("Frame", {
+        Name = "SpotlightCaret",
+        BackgroundColor3 = Colors.Accent,
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(2, 22),
+        LayoutOrder = 2,
+        ZIndex = overlayZ + 4,
+        Parent = typedGroup,
+    })
+    Create.Corner(caretBar, 2)
+
+    local underline = Create.Instance("Frame", {
+        Name = "SpotlightUnderline",
+        BackgroundColor3 = Colors.Accent,
+        BackgroundTransparency = 0.55,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 66),
+        Size = UDim2.fromOffset(42, 1),
+        ZIndex = overlayZ + 3,
+        Parent = centerStage,
+    })
+
+    -- Invisible central TextBox capturing keyboard input over the animated typography
+    local spotlightInput = Create.Instance("TextBox", {
+        Name = "SpotlightInput",
+        Text = "",
+        PlaceholderText = "",
+        BackgroundTransparency = 1,
+        TextTransparency = 1,
+        ClearTextOnFocus = false,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        Size = UDim2.new(1, 0, 0, 48),
+        Position = UDim2.fromOffset(0, 18),
+        ZIndex = overlayZ + 6,
+        Parent = centerStage,
+    })
+
+    local resultsContainer = Create.Instance("Frame", {
+        Name = "SpotlightResults",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(0, 80),
+        Size = UDim2.new(1, 0, 0, 134),
+        ZIndex = overlayZ + 4,
+        Parent = centerStage,
+    })
+    local resultsLayout = Create.ListLayout(resultsContainer, 6)
+    resultsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+    local centerScale = Create.Instance("UIScale", {
+        Scale = 1,
+        Parent = centerStage,
+    })
+
+    self._spotlightOverlay = overlay
+    self._spotlightBackdrop = backdrop
+    self._spotlightCenter = centerStage
+    self._spotlightCenterScale = centerScale
+    self._spotlightHint = hintLabel
+    self._spotlightPlaceholder = placeholderLbl
+    self._spotlightTypedLabel = typedLabel
+    self._spotlightTypedScale = typedScale
+    self._spotlightTypedConstraint = typedConstraint
+    self._spotlightCaret = caretBar
+    self._spotlightUnderline = underline
+    self._spotlightInput = spotlightInput
+    self._spotlightResultsContainer = resultsContainer
+    self._spotlightMatchButtons = {}
+
+    local function stopCaretPulse()
+        if self._caretTween then
+            self._caretTween:Cancel()
+            self._caretTween = nil
+        end
+    end
+
+    local function startCaretPulse()
+        stopCaretPulse()
+        caretBar.BackgroundTransparency = 0
+        local info =
+            TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+        local ok, tw = pcall(function()
+            return Services.TweenService:Create(caretBar, info, { BackgroundTransparency = 0.88 })
+        end)
+        if ok and tw then
+            self._caretTween = tw
+            tw:Play()
+        end
+    end
+
+    self._startSpotlightCaret = startCaretPulse
+    self._stopSpotlightCaret = stopCaretPulse
+
+    local function syncTypographyConstraint()
+        if not centerStage or not centerStage.Parent then
+            return
+        end
+        local w = centerStage.AbsoluteSize.X
+        if w > 0 then
+            local scale = math.max(0.1, self._baseScale or 1)
+            local logicalW = w / scale
+            typedConstraint.MaxSize = Vector2.new(math.max(120, logicalW - 24), 38)
+        end
+    end
+    table.insert(
+        self._connections,
+        centerStage:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncTypographyConstraint)
+    )
+    table.insert(
+        self._connections,
+        backdrop.MouseButton1Click:Connect(function()
+            if self._spotlightOpen then
+                self:_CloseSpotlightSearch(false)
+            end
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        spotlightInput:GetPropertyChangedSignal("Text"):Connect(function()
+            local query = spotlightInput.Text
+            typedLabel.Text = query
+            placeholderLbl.Visible = (query == "")
+            syncTypographyConstraint()
+
+            local approxLen = #query
+            if approxLen > 0 then
+                typedLabel.TextSize = if approxLen > 24 then 17 elseif approxLen > 16 then 20 else 24
+                typedScale.Scale = 1.06
+                Tween.Create(
+                    typedScale,
+                    { Scale = 1 },
+                    0.16,
+                    Enum.EasingStyle.Back,
+                    Enum.EasingDirection.Out
+                )
+                local lineW = math.clamp(approxLen * 11 + 28, 48, 260)
+                Tween.Create(underline, {
+                    Size = UDim2.fromOffset(lineW, 2),
+                    BackgroundTransparency = 0.1,
+                }, "Fast")
+            else
+                typedLabel.TextSize = 24
+                Tween.Create(underline, {
+                    Size = UDim2.fromOffset(42, 1),
+                    BackgroundTransparency = 0.55,
+                }, "Fast")
+            end
+
+            self:_RefreshSpotlightResults(query)
+        end)
+    )
+
+    table.insert(
+        self._connections,
+        spotlightInput.FocusLost:Connect(function(enterPressed)
+            if not self._spotlightOpen then
+                return
+            end
+            if self._clickingSpotlightResult then
+                return
+            end
+            if enterPressed then
+                local bestMatch = self._spotlightMatches and self._spotlightMatches[1]
+                self:_CloseSpotlightSearch(bestMatch ~= nil)
+                if bestMatch then
+                    self:_NavigateToSearchResult(bestMatch)
+                end
+            else
+                task.defer(function()
+                    if
+                        self._spotlightOpen
+                        and not self._clickingSpotlightResult
+                        and not spotlightInput:IsFocused()
+                    then
+                        self:_CloseSpotlightSearch(false)
+                    end
+                end)
+            end
+        end)
+    )
+end
+
+function Window:_CollectSearchDestinations(query: string)
+    local needle = string.lower((query or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    if needle == "" then
+        return {}
+    end
+
+    local matches = {}
+
+    local function isSubDescendantVisible(desc: Instance, root: Instance): boolean
+        local cur: Instance? = desc
+        while cur and cur ~= root do
+            if cur:IsA("GuiObject") and not cur.Visible then
+                return false
+            end
+            cur = cur.Parent
+        end
+        return true
+    end
+
+    local function readNodeTitle(frame: Instance?, fallbackTitle: string?): (string, string)
+        local primary = fallbackTitle or ""
+        local parts = {}
+        if frame then
+            for _, desc in ipairs(frame:GetDescendants()) do
+                if
+                    desc:IsA("TextLabel")
+                    and desc.Name ~= "BlockerLabel"
+                    and isSubDescendantVisible(desc, frame)
+                then
+                    local clean = (desc.Text:gsub("<[^>]+>", "")):gsub("^%s+", ""):gsub("%s+$", "")
+                    if clean ~= "" then
+                        if primary == "" then
+                            primary = clean
+                        end
+                        table.insert(parts, string.lower(clean))
+                    end
+                end
+            end
+        end
+        return primary, table.concat(parts, "\n")
+    end
+
+    local function evaluateCandidate(
+        frame: Instance?,
+        rawTitle: string?,
+        locationText: string,
+        tabObj: any?,
+        subTabObj: any?,
+        isSettings: boolean
+    )
+        local label, bodyLower = readNodeTitle(frame, rawTitle)
+        if label == "" then
+            return
+        end
+        local labelLower = string.lower(label)
+        local score = 0
+        if string.sub(labelLower, 1, #needle) == needle then
+            score = 3
+        elseif string.find(labelLower, needle, 1, true) then
+            score = 2
+        elseif string.find(bodyLower, needle, 1, true) then
+            score = 1
+        end
+        if score > 0 then
+            table.insert(matches, {
+                title = label,
+                location = locationText,
+                score = score,
+                targetFrame = frame,
+                tab = tabObj,
+                subTab = subTabObj,
+                isSettings = isSettings,
+            })
+        end
+    end
+
+    local function scanContainerList(
+        elements: { any },
+        locationPrefix: string,
+        tabObj: any?,
+        subTabObj: any?,
+        isSettings: boolean
+    )
+        for _, el in ipairs(elements) do
+            if el and el._frame then
+                if el._elements and el._title then
+                    evaluateCandidate(
+                        el._frame,
+                        el._title,
+                        locationPrefix,
+                        tabObj,
+                        subTabObj,
+                        isSettings
+                    )
+                    local secLoc = locationPrefix .. "  ›  " .. tostring(el._title)
+                    for _, child in ipairs(el._elements) do
+                        if child and child._frame then
+                            if child._elements then
+                                scanContainerList(
+                                    child._elements,
+                                    secLoc,
+                                    tabObj,
+                                    subTabObj,
+                                    isSettings
+                                )
+                            else
+                                evaluateCandidate(
+                                    child._frame,
+                                    nil,
+                                    secLoc,
+                                    tabObj,
+                                    subTabObj,
+                                    isSettings
+                                )
+                            end
+                        end
+                    end
+                elseif el._elements then
+                    scanContainerList(el._elements, locationPrefix, tabObj, subTabObj, isSettings)
+                else
+                    evaluateCandidate(el._frame, nil, locationPrefix, tabObj, subTabObj, isSettings)
+                end
+            end
+        end
+    end
+
+    if self._settingsElements then
+        scanContainerList(self._settingsElements, "UI Settings", nil, nil, true)
+    end
+
+    for _, sec in ipairs(self._sections or {}) do
+        for _, tabObj in ipairs(sec._tabs or {}) do
+            local tabName = tostring(tabObj._name or "Tab")
+            if tabObj._subTabs and #tabObj._subTabs > 0 then
+                for _, subTabObj in ipairs(tabObj._subTabs) do
+                    local subName = tostring(subTabObj._name or "SubTab")
+                    scanContainerList(
+                        subTabObj._elements or {},
+                        tabName .. "  ›  " .. subName,
+                        tabObj,
+                        subTabObj,
+                        false
+                    )
+                end
+            else
+                scanContainerList(tabObj._elements or {}, tabName, tabObj, nil, false)
+            end
+        end
+    end
+
+    table.sort(matches, function(a, b)
+        if a.score ~= b.score then
+            return a.score > b.score
+        end
+        return #a.title < #b.title
+    end)
+
+    local capped = {}
+    for i = 1, math.min(4, #matches) do
+        table.insert(capped, matches[i])
+    end
+    return capped
+end
+
+function Window:_RefreshSpotlightResults(query: string)
+    if self._spotlightMatchButtons then
+        for _, btn in ipairs(self._spotlightMatchButtons) do
+            if btn and btn.Parent then
+                btn:Destroy()
+            end
+        end
+        table.clear(self._spotlightMatchButtons)
+    end
+
+    local container = self._spotlightResultsContainer
+    if not container or not container.Parent then
+        return
+    end
+
+    local matches = self:_CollectSearchDestinations(query)
+    self._spotlightMatches = matches
+    local overlayZ = (self._spotlightOverlay and self._spotlightOverlay.ZIndex) or 1010
+
+    for index, match in ipairs(matches) do
+        local isPrimary = index == 1
+        local rowBtn = Create.Instance("TextButton", {
+            Name = "SpotlightMatch_" .. tostring(index),
+            Text = "",
+            AutoButtonColor = false,
+            BackgroundColor3 = if isPrimary
+                then (Colors.AccentSurface or Colors.Secondary)
+                else Colors.Secondary,
+            BackgroundTransparency = if isPrimary then 0.14 else 0.3,
+            BorderSizePixel = 0,
+            Size = UDim2.new(0.92, 0, 0, 28),
+            LayoutOrder = index,
+            ZIndex = overlayZ + 5,
+            Parent = container,
+        })
+        Create.Corner(rowBtn, Sizes.Corner.Medium or 8)
+        local stroke = Create.Stroke(
+            rowBtn,
+            if isPrimary then (Colors.AccentBorder or Colors.Accent) else Colors.Border,
+            if isPrimary then 0.2 else 0.38,
+            1
+        )
+
+        Create.Instance("TextLabel", {
+            Name = "Title",
+            FontFace = Fonts.Medium,
+            Text = match.title,
+            TextColor3 = Colors.Text,
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(10, 0),
+            Size = UDim2.new(0.55, -10, 1, 0),
+            ZIndex = overlayZ + 6,
+            Parent = rowBtn,
+        })
+
+        Create.Instance("TextLabel", {
+            Name = "Path",
+            FontFace = Fonts.Light,
+            Text = if isPrimary then (match.location .. "  ↵") else match.location,
+            TextColor3 = if isPrimary then Colors.Accent else Colors.TextDark,
+            TextSize = 10,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -10, 0, 0),
+            Size = UDim2.new(0.45, -10, 1, 0),
+            ZIndex = overlayZ + 6,
+            Parent = rowBtn,
+        })
+
+        rowBtn.MouseEnter:Connect(function()
+            Tween.Create(rowBtn, { BackgroundTransparency = 0.08 }, "Fast")
+            Tween.Create(stroke, { Transparency = 0.1 }, "Fast")
+        end)
+        rowBtn.MouseLeave:Connect(function()
+            Tween.Create(
+                rowBtn,
+                { BackgroundTransparency = if isPrimary then 0.14 else 0.3 },
+                "Fast"
+            )
+            Tween.Create(stroke, { Transparency = if isPrimary then 0.2 else 0.38 }, "Fast")
+        end)
+        rowBtn.MouseButton1Down:Connect(function()
+            self._clickingSpotlightResult = true
+        end)
+        rowBtn.MouseButton1Click:Connect(function()
+            self._clickingSpotlightResult = false
+            self:_CloseSpotlightSearch(true)
+            self:_NavigateToSearchResult(match)
+        end)
+
+        table.insert(self._spotlightMatchButtons, rowBtn)
+    end
+end
+
+function Window:_NavigateToSearchResult(match)
+    if not match or self._destroyed then
+        return
+    end
+
+    if self._searchBox and self._searchBox.Text ~= "" then
+        self._searchBox.Text = ""
+    end
+    self:_ApplySearchFilter("")
+
+    if match.isSettings then
+        self:OpenSettings()
+    else
+        if match.tab then
+            self:SelectTab(match.tab)
+        end
+        if match.subTab and type(match.subTab.Select) == "function" then
+            match.subTab:Select()
+        end
+    end
+
+    local targetFrame = match.targetFrame
+    if targetFrame and targetFrame:IsA("GuiObject") and self._contentContainer then
+        task.delay(0.06, function()
+            if self._destroyed or not targetFrame.Parent or not self._contentContainer then
+                return
+            end
+            local container = self._contentContainer
+            local scale = math.max(0.1, self._baseScale or 1)
+            local relY = (targetFrame.AbsolutePosition.Y - container.AbsolutePosition.Y) / scale
+            local targetScroll = math.max(
+                0,
+                container.CanvasPosition.Y + relY - (container.AbsoluteSize.Y / scale) * 0.25
+            )
+            Tween.Create(
+                container,
+                { CanvasPosition = Vector2.new(0, targetScroll) },
+                0.28,
+                Enum.EasingStyle.Quart,
+                Enum.EasingDirection.Out
+            )
+
+            -- Highlight pulse on landed element/card
+            local prevBg = targetFrame.BackgroundTransparency
+            targetFrame.BackgroundTransparency = math.min(prevBg, 0.22)
+            Tween.Create(targetFrame, { BackgroundTransparency = prevBg }, 0.75)
+        end)
+    end
+end
+
+function Window:_OpenSpotlightSearch()
+    if self._destroyed or not self._spotlightOverlay or self._spotlightOpen then
+        return
+    end
+
+    self._spotlightOpen = true
+    self._clickingSpotlightResult = false
+    self._spotlightOverlay.Visible = true
+    self._spotlightBackdrop.BackgroundColor3 = Colors.Background
+    self._spotlightBackdrop.BackgroundTransparency = 1
+    self._spotlightCaret.BackgroundColor3 = Colors.Accent
+    self._spotlightUnderline.BackgroundColor3 = Colors.Accent
+    self._spotlightInput.Text = ""
+    self._spotlightTypedLabel.Text = ""
+    self._spotlightPlaceholder.Visible = true
+    self._spotlightPlaceholder.TextTransparency = 1
+    self._spotlightHint.TextTransparency = 1
+    self._spotlightCenter.Position = UDim2.new(0.5, 0, 0.45, 8)
+    if self._spotlightCenterScale then
+        self._spotlightCenterScale.Scale = 0.94
+    end
+    self:_RefreshSpotlightResults("")
+
+    if not self._spotlightBlur or not self._spotlightBlur.Parent then
+        local ok, blurInst = pcall(function()
+            return Create.Instance("BlurEffect", {
+                Name = "AcrylicSpotlightBlur",
+                Size = 0,
+                Enabled = true,
+                Parent = Services.Lighting,
+            })
+        end)
+        if ok and blurInst then
+            self._spotlightBlur = blurInst
+        end
+    end
+    if self._spotlightBlur then
+        Tween.Create(self._spotlightBlur, { Size = 18 }, 0.22)
+    end
+
+    Tween.Create(self._spotlightBackdrop, { BackgroundTransparency = 0.04 }, 0.2)
+    Tween.Create(self._spotlightHint, { TextTransparency = 0 }, 0.2)
+    Tween.Create(self._spotlightPlaceholder, { TextTransparency = 0 }, 0.2)
+    Tween.Create(
+        self._spotlightCenter,
+        { Position = UDim2.fromScale(0.5, 0.45) },
+        0.24,
+        Enum.EasingStyle.Quart,
+        Enum.EasingDirection.Out
+    )
+    if self._spotlightCenterScale then
+        Tween.Create(
+            self._spotlightCenterScale,
+            { Scale = 1 },
+            0.24,
+            Enum.EasingStyle.Back,
+            Enum.EasingDirection.Out
+        )
+    end
+
+    if self._startSpotlightCaret then
+        self._startSpotlightCaret()
+    end
+
+    task.defer(function()
+        if self._spotlightOpen and self._spotlightInput and self._spotlightInput.Parent then
+            self._spotlightInput:CaptureFocus()
+        end
+    end)
+end
+
+function Window:_CloseSpotlightSearch(_navigating: boolean?)
+    if not self._spotlightOpen then
+        return
+    end
+    self._spotlightOpen = false
+    self._clickingSpotlightResult = false
+
+    if self._stopSpotlightCaret then
+        self._stopSpotlightCaret()
+    end
+    if self._spotlightInput and self._spotlightInput:IsFocused() then
+        self._spotlightInput:ReleaseFocus()
+    end
+
+    if self._spotlightBlur then
+        Tween.Create(self._spotlightBlur, { Size = 0 }, 0.18)
+    end
+    if self._spotlightBackdrop then
+        Tween.Create(self._spotlightBackdrop, { BackgroundTransparency = 1 }, 0.18)
+    end
+    if self._spotlightHint then
+        Tween.Create(self._spotlightHint, { TextTransparency = 1 }, 0.14)
+    end
+    if self._spotlightPlaceholder then
+        Tween.Create(self._spotlightPlaceholder, { TextTransparency = 1 }, 0.14)
+    end
+    if self._spotlightCenterScale then
+        Tween.Create(self._spotlightCenterScale, { Scale = 0.95 }, 0.16)
+    end
+
+    task.delay(0.19, function()
+        if not self._spotlightOpen and self._spotlightOverlay and self._spotlightOverlay.Parent then
+            self._spotlightOverlay.Visible = false
+            self:_RefreshSpotlightResults("")
+        end
+    end)
+end
+
+function Window:OpenSearch()
+    self:_OpenSpotlightSearch()
+end
+
+function Window:CloseSearch()
+    self:_CloseSpotlightSearch(false)
+end
+
+function Window:_SyncTopBarLayout(logicalWinWidth: number?, animate: boolean?)
+    if not self._searchFrame or not self._searchFrame.Parent then
+        return
+    end
+
+    local w = logicalWinWidth or self._size.Width or 760
+    if not logicalWinWidth and self._container and self._container.AbsoluteSize.X > 0 then
+        local scale = math.max(0.1, self._baseScale or 1)
+        w = self._container.AbsoluteSize.X / scale
+    end
+
+    local controlButtonWidth = WindowChromeSizes.ControlFrameButtonWidth or 28
+    local controlFrameGap = WindowChromeSizes.ControlFrameGap or 4
+    local controlFrameRightInset = WindowChromeSizes.ControlFrameRightInset or 14
+    local controlsOccupied = controlFrameRightInset
+        + (controlButtonWidth * 3)
+        + (controlFrameGap * 2)
+    local rightEdgePadding = 12
+    local searchLeft = 174
+    local availW = w - searchLeft - controlsOccupied - rightEdgePadding
+    local readableMinSearchW = 165
+    local isIconMode = availW < readableMinSearchW
+    local isFocused = self._searchBox ~= nil and self._searchBox:IsFocused()
+    local showCompactIcon = isIconMode
+    local hasQuery = self._searchBox ~= nil and self._searchBox.Text ~= ""
+
+    local compactRightOffset = controlsOccupied + controlFrameGap
+    local titleRightGap = if isIconMode then (compactRightOffset + controlButtonWidth + 12) else 174
+    local titleMaxW = if isIconMode then math.max(66, w - 62 - titleRightGap) else 106
+    if self._welcomeLabel then
+        self._welcomeLabel.Size = UDim2.new(0, math.min(130, titleMaxW), 0, 18)
+    end
+    if self._titleLabel then
+        self._titleLabel.Size = UDim2.new(0, math.min(130, titleMaxW), 0, 15)
+    end
+
+    if self._topBarDragArea then
+        local dragReserve = if isIconMode
+            then (compactRightOffset + controlButtonWidth + 8)
+            else (controlsOccupied + 6)
+        self._topBarDragArea.Size =
+            UDim2.new(1, -dragReserve, 0, WindowChromeSizes.HeaderHeight or 56)
+    end
+
+    local targetPos: UDim2
+    local targetSize: UDim2
+    local targetAnchor: Vector2
+
+    if showCompactIcon then
+        self._compactSearchOpen = false
+        targetAnchor = Vector2.new(1, 0)
+        targetPos = UDim2.new(1, -compactRightOffset, 0, WindowChromeSizes.ControlFrameTop or 14)
+        targetSize =
+            UDim2.fromOffset(controlButtonWidth, WindowChromeSizes.ControlFrameHeight or 28)
+
+        if self._searchTrigger then
+            self._searchTrigger.Visible = true
+        end
+        if self._searchBox then
+            self._searchBox.Visible = false
+        end
+        if self._searchIcon then
+            self._searchIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+            self._searchIcon.Position = UDim2.fromScale(0.5, 0.5)
+            self._searchIcon.Size = UDim2.fromOffset(15, 15)
+            self._searchIcon.ImageColor3 = if hasQuery
+                then Colors.Accent
+                elseif self._compactSearchHover then Colors.Text
+                else Colors.TextDark
+        end
+        self._searchFrame.BackgroundTransparency = if self._compactSearchHover
+            then 0.35
+            elseif hasQuery then 0.15
+            else 1
+        if self._searchStroke then
+            self._searchStroke.Transparency = if self._compactSearchHover or hasQuery
+                then 0.25
+                else 1
+        end
+        if self._searchShadow then
+            (self._searchShadow :: any).Transparency = if self._compactSearchHover or hasQuery
+                then 0.65
+                else 1
+        end
+    else
+        self._compactSearchOpen = false
+        targetAnchor = Vector2.zero
+        targetPos = UDim2.new(0, searchLeft, 0, 13)
+        targetSize = UDim2.new(0, math.clamp(availW, readableMinSearchW, 250), 0, 30)
+
+        if self._searchTrigger then
+            self._searchTrigger.Visible = false
+        end
+        if self._searchBox then
+            self._searchBox.Visible = true
+        end
+        if self._searchIcon then
+            self._searchIcon.AnchorPoint = Vector2.new(0, 0.5)
+            self._searchIcon.Position = UDim2.new(0, 11, 0.5, 0)
+            self._searchIcon.Size = UDim2.fromOffset(14, 14)
+        end
+        self._searchFrame.BackgroundTransparency = 0.06
+        if self._searchStroke then
+            self._searchStroke.Transparency = if isFocused then 0 else 0.2
+        end
+        if self._searchShadow then
+            (self._searchShadow :: any).Transparency = 0.52
+        end
+    end
+
+    self._searchFrame.AnchorPoint = targetAnchor
+    if animate then
+        Tween.Create(self._searchFrame, {
+            Position = targetPos,
+            Size = targetSize,
+        }, "Fast")
+    else
+        self._searchFrame.Position = targetPos
+        self._searchFrame.Size = targetSize
+    end
+end
+
+function Window:_SyncResponsivePadding(logicalWinWidth: number?)
+    self:_SyncTopBarLayout(logicalWinWidth, false)
+    if not self._contentPadding then
+        return
+    end
+    local w = logicalWinWidth or self._size.Width or 760
+    if not logicalWinWidth and self._container and self._container.AbsoluteSize.X > 0 then
+        local scale = math.max(0.1, self._baseScale or 1)
+        w = self._container.AbsoluteSize.X / scale
+    end
+    local padX = if w >= 660 then 18 elseif w >= 520 then 12 else 10
+    local padTop = if w >= 660 then 10 else 8
+    local padBottom = if w >= 660 then 12 else 10
+    self._contentPadding.PaddingLeft = UDim.new(0, padX)
+    self._contentPadding.PaddingRight = UDim.new(0, padX)
+    self._contentPadding.PaddingTop = UDim.new(0, padTop)
+    self._contentPadding.PaddingBottom = UDim.new(0, padBottom)
+end
+
 function Window:_UpdateViewportLayout(recenter: boolean?)
     if self._destroyed or not self._container or not self._container.Parent then
         return
@@ -14949,6 +16442,7 @@ function Window:_UpdateViewportLayout(recenter: boolean?)
     if self._trackerCard and type(self._trackerCard.SyncDockedLayout) == "function" then
         self._trackerCard:SyncDockedLayout()
     end
+    self:_SyncResponsivePadding()
 end
 
 function Window:_SetupViewportWatcher()
@@ -15013,6 +16507,15 @@ function Window:_SetOpenState(shouldShow: boolean)
 
     if self._acrylicBlur then
         self._acrylicBlur:SetEnabled(shouldShow)
+    end
+
+    if isClosing then
+        if self._spotlightOpen then
+            self:_CloseSpotlightSearch(false)
+        end
+        self:_ApplyMouseUnlockState(false)
+    else
+        self:_ApplyMouseUnlockState(true)
     end
 
     if self._mobileToggle then
@@ -15368,7 +16871,7 @@ end
 ]]
 function Window:Logo(assetId: string?)
     if self._logoIcon then
-        self._logo = assetId or "rbxassetid://94586681223401"
+        self._logo = assetId or WindowIcons.Logo or "rbxassetid://72589331068814"
         Create.ApplyIcon(self._logoIcon, self._logo)
     end
 end
@@ -15730,12 +17233,22 @@ function Window:_CreateDashboardTab()
     Create.Corner(gameThumbFrame, Sizes.Corner.Large or 10)
     local gameThumbStroke = Create.Stroke(gameThumbFrame, Colors.Border, 0.15, 1)
 
+    local fallbackThumb = self._logo or WindowIcons.Logo or "rbxassetid://72589331068814"
+    local initialThumb = if game.GameId > 0
+        then ("rbxthumb://type=GameIcon&id=" .. tostring(game.GameId) .. "&w=150&h=150")
+        elseif game.PlaceId > 0 then (
+            "rbxthumb://type=Asset&id="
+            .. tostring(game.PlaceId)
+            .. "&w=150&h=150"
+        )
+        else fallbackThumb
+
     local gameThumbImg = Create.Instance("ImageLabel", {
         Name = "GameIcon",
         BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
         ScaleType = Enum.ScaleType.Crop,
-        Image = self._logo or "rbxassetid://94586681223401",
+        Image = initialThumb,
         Parent = gameThumbFrame,
     })
 
@@ -15766,10 +17279,13 @@ function Window:_CreateDashboardTab()
         Parent = gameCard,
     })
 
+    local runtimeEnvLabel = if Services.RunService:IsStudio()
+        then "Roblox Studio"
+        else "Roblox Client"
     local expMeta = Create.Instance("TextLabel", {
         Name = "GameMeta",
         FontFace = Fonts.Light,
-        Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  Roblox Studio",
+        Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  " .. runtimeEnvLabel,
         TextColor3 = Colors.TextDark,
         TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -15780,29 +17296,85 @@ function Window:_CreateDashboardTab()
         Parent = gameCard,
     })
 
-    if game.PlaceId > 0 then
-        gameThumbImg.Image = "rbxthumb://type=GameIcon&id="
-            .. tostring(game.PlaceId)
-            .. "&w=150&h=150"
+    if game.PlaceId > 0 or game.GameId > 0 then
         task.spawn(function()
-            local ok, info = pcall(function()
-                return game:GetService("MarketplaceService"):GetProductInfoAsync(game.PlaceId)
-            end)
-            if ok and type(info) == "table" then
-                if info.Name then
-                    local resolvedName = tostring(info.Name)
-                    if expTitle.Parent then
-                        expTitle.Text = resolvedName
+            local resolvedInfo = nil
+            if game.PlaceId > 0 then
+                local ok, info = pcall(function()
+                    return game:GetService("MarketplaceService"):GetProductInfoAsync(game.PlaceId)
+                end)
+                if ok and type(info) == "table" then
+                    resolvedInfo = info
+                    if info.Name then
+                        local resolvedName = tostring(info.Name)
+                        if expTitle.Parent then
+                            expTitle.Text = resolvedName
+                        end
+                        if heroGameNameLbl.Parent then
+                            heroGameNameLbl.Text = resolvedName
+                        end
                     end
-                    if heroGameNameLbl.Parent then
-                        heroGameNameLbl.Text = resolvedName
+                    if expMeta.Parent then
+                        local creator = if info.Creator and info.Creator.Name
+                            then tostring(info.Creator.Name)
+                            else runtimeEnvLabel
+                        expMeta.Text = "Place ID: "
+                            .. tostring(game.PlaceId)
+                            .. "  •  "
+                            .. creator
                     end
                 end
-                if expMeta.Parent then
-                    local creator = if info.Creator and info.Creator.Name
-                        then tostring(info.Creator.Name)
-                        else "Unknown"
-                    expMeta.Text = "Place ID: " .. tostring(game.PlaceId) .. "  •  " .. creator
+            end
+
+            -- Verify primary thumbnail loaded; fall through icon candidates on failure
+            local function tryAsset(url: string): boolean
+                if not gameThumbImg.Parent or url == "" then
+                    return false
+                end
+                gameThumbImg.Image = url
+                local fetched = false
+                pcall(function()
+                    game:GetService("ContentProvider"):PreloadAsync({ url }, function(_, status)
+                        if status == Enum.AssetFetchStatus.Success then
+                            fetched = true
+                        end
+                    end)
+                end)
+                return fetched or gameThumbImg.IsLoaded
+            end
+
+            if gameThumbImg.Parent and not gameThumbImg.IsLoaded then
+                local candidates = {}
+                if game.GameId > 0 then
+                    table.insert(
+                        candidates,
+                        "rbxthumb://type=GameIcon&id=" .. tostring(game.GameId) .. "&w=150&h=150"
+                    )
+                end
+                local iconAssetId = resolvedInfo and tonumber(resolvedInfo.IconImageAssetId)
+                if iconAssetId and iconAssetId > 0 then
+                    table.insert(
+                        candidates,
+                        "rbxthumb://type=Asset&id=" .. tostring(iconAssetId) .. "&w=150&h=150"
+                    )
+                    table.insert(candidates, "rbxassetid://" .. tostring(iconAssetId))
+                end
+                if game.PlaceId > 0 then
+                    table.insert(
+                        candidates,
+                        "rbxthumb://type=Asset&id=" .. tostring(game.PlaceId) .. "&w=150&h=150"
+                    )
+                end
+
+                local loaded = false
+                for _, url in ipairs(candidates) do
+                    if tryAsset(url) then
+                        loaded = true
+                        break
+                    end
+                end
+                if not loaded and gameThumbImg.Parent then
+                    gameThumbImg.Image = fallbackThumb
                 end
             end
         end)
@@ -15991,6 +17563,7 @@ end
 
 function Window:_CreateSettingsPage()
     local ContentSection = __require("Components.ContentSection")
+    local Bento = __require("Components.Bento")
 
     local settingsFrame = Create.Instance("Frame", {
         Name = "BuiltInSettings_Content",
@@ -16002,8 +17575,11 @@ function Window:_CreateSettingsPage()
     })
     Create.ListLayout(settingsFrame, Sizes.Tab.ContentPadding or 10)
 
+    self._settingsGrid = Bento.SectionGrid(settingsFrame, self, { LayoutOrder = 1 })
+
     local hostProxy = {
         _content = settingsFrame,
+        _sectionGrid = self._settingsGrid,
         _window = self,
     }
     local function trackSettingEl(el)
@@ -16012,10 +17588,13 @@ function Window:_CreateSettingsPage()
     end
 
     -- 1. Interface & Window Keybind + Unload
-    local uiSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 1: UI Settings"))
-    local uiRow = uiSection:CreateRow({ 0.55, 0.45 })
+    local uiSection = trackSettingEl(ContentSection.new(hostProxy, {
+        Title = "UI Settings",
+        Icon = WindowIcons.Settings or "rbxassetid://11293977610",
+        Column = 1,
+    }))
 
-    uiRow:Keybind({
+    uiSection:Keybind({
         Name = "Toggle UI Keybind",
         Description = "Show or hide the window",
         Default = self._toggleKey,
@@ -16027,16 +17606,6 @@ function Window:_CreateSettingsPage()
                 Description = "Window toggle key set to " .. newKey.Name,
                 Duration = 2,
             })
-        end,
-    })
-
-    uiRow:Button({
-        Name = "Unload UI",
-        Description = "Destroy and close everything",
-        Variant = "Primary",
-        Icon = WindowIcons.Close or "rbxassetid://119943770201674",
-        Callback = function()
-            self:Destroy()
         end,
     })
 
@@ -16055,9 +17624,22 @@ function Window:_CreateSettingsPage()
         end,
     })
 
+    uiSection:Button({
+        Name = "Unload UI",
+        Description = "Destroy and close everything",
+        Variant = "Primary",
+        Icon = WindowIcons.Close or "rbxassetid://119943770201674",
+        Callback = function()
+            self:Destroy()
+        end,
+    })
+
     -- 2. Theme Area
-    local themeSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 2: Theme & Accent"))
-    local themeRow = themeSection:CreateRow({ 0.5, 0.5 })
+    local themeSection = trackSettingEl(ContentSection.new(hostProxy, {
+        Title = "Theme & Accent",
+        Icon = ComponentIcons.Config or "rbxassetid://10723356507",
+        Column = 2,
+    }))
 
     local PRESETS = {
         Monochrome = Color3.fromRGB(255, 255, 255),
@@ -16071,9 +17653,8 @@ function Window:_CreateSettingsPage()
     local accentPicker
     local themePresetDropdown
 
-    themePresetDropdown = themeRow:Dropdown({
+    themePresetDropdown = themeSection:Dropdown({
         Name = "Theme Preset",
-        Inline = true,
         Options = { "Monochrome", "Crimson", "Ocean Blue", "Emerald", "Violet", "Amber" },
         Default = "Monochrome",
         Callback = function(selected)
@@ -16091,7 +17672,7 @@ function Window:_CreateSettingsPage()
         end,
     })
 
-    accentPicker = themeRow:ColorPicker({
+    accentPicker = themeSection:ColorPicker({
         Name = "Accent Color",
         Default = Colors.Accent or Color3.fromRGB(255, 255, 255),
         Callback = function(color)
@@ -16115,7 +17696,11 @@ function Window:_CreateSettingsPage()
     })
 
     -- 3. Immutable Full Configuration Manager
-    local configSection = trackSettingEl(ContentSection.new(hostProxy, "SECTION 3: Configuration"))
+    local configSection = trackSettingEl(ContentSection.new(hostProxy, {
+        Title = "Configuration",
+        Icon = ComponentIcons.Config or "rbxassetid://10723356507",
+        Column = 2,
+    }))
     local function getConfigOptions()
         local configs = self:GetConfigs()
         if #configs == 0 then
@@ -16124,8 +17709,7 @@ function Window:_CreateSettingsPage()
         return configs
     end
 
-    local configNameRow = configSection:CreateRow({ 0.5, 0.5 })
-    local configNameBox = configNameRow:TextBox({
+    local configNameBox = configSection:TextBox({
         Name = ConfigUIDefaults.ConfigName or "Config Name",
         Default = self._currentConfig,
         Placeholder = ConfigUIDefaults.ConfigPlaceholder or "Enter config name...",
@@ -16134,7 +17718,7 @@ function Window:_CreateSettingsPage()
         end,
     })
 
-    local configDropdown = configNameRow:Dropdown({
+    local configDropdown = configSection:Dropdown({
         Name = ConfigUIDefaults.SelectConfig or "Select Config",
         Options = getConfigOptions(),
         Default = self._currentConfig,
@@ -16146,8 +17730,7 @@ function Window:_CreateSettingsPage()
         end,
     })
 
-    local actionRow1 = configSection:CreateRow({ 0.5, 0.5 })
-    actionRow1:Button({
+    configSection:Button({
         Name = ConfigUIDefaults.SaveConfig or "Save Config",
         Callback = function()
             local configName = configNameBox:GetText()
@@ -16156,7 +17739,7 @@ function Window:_CreateSettingsPage()
             end
         end,
     })
-    actionRow1:Button({
+    configSection:Button({
         Name = ConfigUIDefaults.LoadConfig or "Load Config",
         Callback = function()
             local configName = configNameBox:GetText()
@@ -16165,9 +17748,7 @@ function Window:_CreateSettingsPage()
             end
         end,
     })
-
-    local actionRow2 = configSection:CreateRow({ 0.5, 0.5 })
-    actionRow2:Button({
+    configSection:Button({
         Name = ConfigUIDefaults.DeleteConfig or "Delete Config",
         Callback = function()
             local configName = configNameBox:GetText()
@@ -16176,7 +17757,7 @@ function Window:_CreateSettingsPage()
             end
         end,
     })
-    actionRow2:Button({
+    configSection:Button({
         Name = ConfigUIDefaults.RefreshConfigs or "Refresh Configs",
         Callback = function()
             configDropdown:Refresh(getConfigOptions())
@@ -16191,8 +17772,7 @@ function Window:_CreateSettingsPage()
         end,
     })
 
-    local autoRow = configSection:CreateRow({ 0.5, 0.5 })
-    autoRow:Toggle({
+    configSection:Toggle({
         Name = ConfigUIDefaults.AutoSave or "Auto Save",
         Default = false,
         Callback = function(enabled)
@@ -16200,7 +17780,7 @@ function Window:_CreateSettingsPage()
         end,
     })
     local autoLoadToggle
-    autoLoadToggle = autoRow:Toggle({
+    autoLoadToggle = configSection:Toggle({
         Name = ConfigUIDefaults.AutoLoad or "Auto Load",
         Default = self:GetAutoLoad(),
         Callback = function(enabled)
@@ -16340,10 +17920,25 @@ function Window:_ApplySearchFilter(query: string)
 
     if self._settingsOpen then
         filterElements(self._settingsElements)
+        if self._settingsGrid and type(self._settingsGrid.Reflow) == "function" then
+            self._settingsGrid:Reflow()
+        end
     elseif self._currentTab._currentSubTab then
         filterElements(self._currentTab._currentSubTab._elements)
+        if
+            self._currentTab._currentSubTab._sectionGrid
+            and type(self._currentTab._currentSubTab._sectionGrid.Reflow) == "function"
+        then
+            self._currentTab._currentSubTab._sectionGrid:Reflow()
+        end
     else
         filterElements(self._currentTab._elements)
+        if
+            self._currentTab._sectionGrid
+            and type(self._currentTab._sectionGrid.Reflow) == "function"
+        then
+            self._currentTab._sectionGrid:Reflow()
+        end
     end
 end
 
@@ -16809,6 +18404,13 @@ function Window:Destroy()
 
     self._destroyed = true
     self._autoSave = false
+    self:_ApplyMouseUnlockState(false)
+    if self._spotlightBlur then
+        pcall(function()
+            self._spotlightBlur:Destroy()
+        end)
+        self._spotlightBlur = nil
+    end
 
     for _, section in ipairs(self._sections) do
         if section.Destroy then
@@ -16827,6 +18429,13 @@ function Window:Destroy()
         end
     end
     table.clear(self._settingsElements)
+
+    if self._settingsGrid and self._settingsGrid.Destroy then
+        pcall(function()
+            self._settingsGrid:Destroy()
+        end)
+        self._settingsGrid = nil
+    end
 
     for _, connection in ipairs(self._connections) do
         if typeof(connection) == "RBXScriptConnection" then
@@ -17137,6 +18746,7 @@ export type WindowConfig = {
     ConfigFolder: string?,
     Parent: Instance?,
     ClampToViewport: boolean?,
+    UnlockMouse: boolean?,
 }
 
 export type ButtonConfig = {
@@ -18255,6 +19865,30 @@ function Create.Description(
         Size = size,
         Parent = parent,
     }) :: TextLabel
+end
+
+function Create.IsSectionRowParent(parent: Instance?): boolean
+    local current = parent
+    local depth = 0
+    while current and depth < 4 do
+        if current:GetAttribute("SectionCardBody") == true then
+            return true
+        end
+        current = current.Parent
+        depth += 1
+    end
+    return false
+end
+
+function Create.GetRowTransparencies(component: any): (number, number, number)
+    local commonDefaults = (Constants.Defaults.Components and Constants.Defaults.Components.Common)
+        or {}
+    if component and component._isSectionRow then
+        return 1, 0.58, 0.38
+    end
+    return (commonDefaults.SurfaceTransparency or 0.1),
+        (commonDefaults.HoverTransparency or 0.02),
+        (commonDefaults.PressedTransparency or 0)
 end
 
 function Create.Blockable(target: any, frame: Instance)

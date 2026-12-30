@@ -84,13 +84,24 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
         Size = UDim2.new(1, 0, 0, height),
         BackgroundColor3 = if isPrimary then (Colors.AccentSurface or Colors.Secondary) else nil,
         BackgroundTransparency = normalTransparency,
-        StrokeColor = if isPrimary then (Colors.AccentBorder or Colors.Accent) else nil,
+        StrokeColor = Colors.Border,
         StrokeTransparency = if isPrimary then 0.15 else nil,
         Blockable = true,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+        self._frame.BackgroundColor3 = Colors.Secondary
+        normalTransparency, hoverTransparency, pressedTransparency =
+            Create.GetRowTransparencies(self)
+        self._frame.BackgroundTransparency = normalTransparency
+    end
+
     local descLabel: TextLabel? = nil
-    if isPrimary and not hasDescription then
+    local actionPill: Frame? = nil
+    local actionPillStroke: UIStroke? = nil
+    if isPrimary and not hasDescription and not self._isSectionRow then
         local centerGroup = Create.Instance("Frame", {
             Name = "CenteredContent",
             BackgroundTransparency = 1,
@@ -187,25 +198,55 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
             end
         end
 
-        -- Icon
-        self._icon = Create.Instance("ImageLabel", {
-            Name = "Icon",
-            BackgroundTransparency = 1,
-            ImageColor3 = if isPrimary then Colors.Accent else Colors.TextDark,
-            Position = UDim2.new(
-                1,
-                -(Sizes.Button.IconRightOffset or 30),
-                0.5,
-                -((Sizes.Button.IconSize or 20) / 2)
-            ),
-            Size = UDim2.new(0, Sizes.Button.IconSize or 20, 0, Sizes.Button.IconSize or 20),
-            Parent = self._frame,
-        })
-        Create.ApplyIcon(self._icon, icon, ComponentIcons.Button)
+        -- Action control on the right (badge pill for Primary rows inside sections, crisp icon otherwise)
+        if isPrimary and self._isSectionRow then
+            actionPill = Create.Instance("Frame", {
+                Name = "ActionBadge",
+                BackgroundColor3 = Colors.Secondary,
+                BackgroundTransparency = 0.08,
+                BorderSizePixel = 0,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -10, 0.5, 0),
+                Size = UDim2.fromOffset(28, 22),
+                Parent = self._frame,
+            })
+            Create.Corner(actionPill, Sizes.Corner.Small or 6)
+            actionPillStroke = Create.Stroke(actionPill, Colors.Border, 0.22, 1)
 
-        Create.Instance("UIAspectRatioConstraint", {
-            Parent = self._icon,
-        })
+            self._icon = Create.Instance("ImageLabel", {
+                Name = "Icon",
+                BackgroundTransparency = 1,
+                ImageColor3 = Colors.Accent,
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(13, 13),
+                Parent = actionPill,
+            })
+            Create.ApplyIcon(self._icon, icon, ComponentIcons.Button)
+            Create.Instance("UIAspectRatioConstraint", {
+                Parent = self._icon,
+            })
+        else
+            self._icon = Create.Instance("ImageLabel", {
+                Name = "Icon",
+                BackgroundTransparency = 1,
+                ImageColor3 = Colors.Accent,
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, if self._isSectionRow then -12 else -14, 0.5, 0),
+                Size = UDim2.new(
+                    0,
+                    if self._isSectionRow then 15 else (Sizes.Button.IconSize or 20),
+                    0,
+                    if self._isSectionRow then 15 else (Sizes.Button.IconSize or 20)
+                ),
+                Parent = self._frame,
+            })
+            Create.ApplyIcon(self._icon, icon, ComponentIcons.Button)
+
+            Create.Instance("UIAspectRatioConstraint", {
+                Parent = self._icon,
+            })
+        end
     end
 
     -- Click button
@@ -241,19 +282,21 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
     end)
 
     local function getNormalBgColor()
-        return if isPrimary then (Colors.AccentSurface or Colors.Secondary) else Colors.Secondary
+        return if isPrimary and not self._isSectionRow
+            then (Colors.AccentSurface or Colors.Secondary)
+            else Colors.Secondary
     end
 
     local function getNormalStrokeColor()
-        return if isPrimary then (Colors.AccentBorder or Colors.Accent) else Colors.Border
+        return Colors.Border
     end
 
     local function getHoverStrokeColor()
-        return Colors.AccentBorder or Colors.TextDark
+        return Colors.Border
     end
 
     local function getNormalIconColor()
-        return if isPrimary then Colors.Accent else Colors.TextDark
+        return Colors.Accent
     end
 
     self._hovered = false
@@ -268,11 +311,7 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
             Tween.Create(self._stroke, { Color = getHoverStrokeColor() }, "Fast")
         end
         if self._icon then
-            Tween.Create(
-                self._icon,
-                { ImageColor3 = if isPrimary then Colors.Accent else Colors.Text },
-                "Fast"
-            )
+            Tween.Create(self._icon, { ImageColor3 = Colors.Accent }, "Fast")
         end
     end)
 
@@ -297,10 +336,14 @@ function Button.new(parent: Instance, config: ButtonConfig): ButtonObject
                 then getHoverStrokeColor()
                 else getNormalStrokeColor()
         end
+        if actionPill then
+            actionPill.BackgroundColor3 = Colors.Secondary
+        end
+        if actionPillStroke then
+            actionPillStroke.Color = Colors.Border
+        end
         if self._icon then
-            self._icon.ImageColor3 = if self._hovered and not isPrimary
-                then Colors.Text
-                else getNormalIconColor()
+            self._icon.ImageColor3 = Colors.Accent
         end
         if self._label then
             self._label.TextColor3 = Colors.Text

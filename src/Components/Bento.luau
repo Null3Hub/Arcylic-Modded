@@ -6,6 +6,7 @@
 ]]
 
 local Create = require(script.Parent.Parent.Utils.Create)
+local Device = require(script.Parent.Parent.Utils.Device)
 local Tween = require(script.Parent.Parent.Utils.Tween)
 local BaseComponent = require(script.Parent.Parent.Core.BaseComponent)
 local Colors = require(script.Parent.Parent.Constants.Colors)
@@ -926,6 +927,219 @@ end
 function Bento.Columns(parent: Instance, window, configOrWeights)
     local row = Bento.Row(parent, window, configOrWeights)
     return row, table.unpack(row._slots)
+end
+
+function Bento.SectionGrid(parent: Instance, window, config)
+    config = config or {}
+    local gridSizes = Sizes.SectionGrid or {}
+    local collapseThreshold = config.CollapseWidth or gridSizes.CollapseWidth or 460
+    local wideThreshold = config.WideThreshold or gridSizes.WideThreshold or 600
+
+    local gridFrame = Create.Instance("Frame", {
+        Name = "SectionGrid",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = config.LayoutOrder or 2,
+        Parent = parent,
+    })
+
+    local gridLayout = Create.ListLayout(
+        gridFrame,
+        gridSizes.ColumnGap or 12,
+        Enum.SortOrder.LayoutOrder,
+        Enum.FillDirection.Horizontal
+    )
+    gridLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+
+    local leftCol = Create.Instance("Frame", {
+        Name = "LeftColumn",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.5, -6, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 1,
+        Parent = gridFrame,
+    })
+    local leftLayout = Create.ListLayout(leftCol, gridSizes.RowGap or 12)
+
+    local rightCol = Create.Instance("Frame", {
+        Name = "RightColumn",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(0.5, -6, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = 2,
+        Parent = gridFrame,
+    })
+    local rightLayout = Create.ListLayout(rightCol, gridSizes.RowGap or 12)
+
+    local grid = {
+        _frame = gridFrame,
+        _leftColumn = leftCol,
+        _rightColumn = rightCol,
+        _entries = {},
+        _connections = {},
+        _isSingleColumn = false,
+        _window = window,
+    }
+
+    local function isSectionVisible(entry): boolean
+        local sec = entry and entry.section
+        return sec ~= nil and sec._frame ~= nil and sec._frame.Parent ~= nil and sec._frame.Visible
+    end
+
+    local function reflow()
+        if not gridFrame or not gridFrame.Parent then
+            return
+        end
+
+        local effectiveScale = math.max(0.1, Create.GetEffectiveScale(gridFrame))
+        local absW = gridFrame.AbsoluteSize.X
+        local logicalW = if absW > 0 then (absW / effectiveScale) else 620
+        local viewportW = Device.GetViewportSize().X
+        local isSingle = logicalW < collapseThreshold
+            or (viewportW < 520 and absW > 0 and absW < collapseThreshold)
+
+        local isWide = logicalW >= wideThreshold
+        local colGap = if isSingle
+            then 0
+            elseif isWide then (gridSizes.ColumnGap or 12)
+            else (gridSizes.CompactColumnGap or 8)
+        local rowGap = if isSingle
+            then (if logicalW < 360 then 8 else 10)
+            elseif isWide then (gridSizes.RowGap or 12)
+            else (gridSizes.CompactRowGap or 8)
+
+        grid._isSingleColumn = isSingle
+        leftLayout.Padding = UDim.new(0, rowGap)
+        rightLayout.Padding = UDim.new(0, rowGap)
+
+        if isSingle then
+            gridLayout.Padding = UDim.new(0, 0)
+            rightCol.Visible = false
+            leftCol.Size = UDim2.new(1, 0, 0, 0)
+            for _, entry in ipairs(grid._entries) do
+                if entry.section and entry.section._frame then
+                    entry.section._frame.Parent = leftCol
+                    entry.section._frame.LayoutOrder = entry.order
+                end
+            end
+            return
+        end
+
+        -- 2-Column balanced masonry distribution (explicit Left/Right or alternating shortest)
+        local leftWeight = 0
+        local rightWeight = 0
+        local rightVisibleCount = 0
+
+        for _, entry in ipairs(grid._entries) do
+            local secFrame = entry.section and entry.section._frame
+            if secFrame then
+                local visible = isSectionVisible(entry)
+                local targetCol
+                if entry.columnPref == "Left" then
+                    targetCol = leftCol
+                elseif entry.columnPref == "Right" then
+                    targetCol = rightCol
+                else
+                    targetCol = if leftWeight <= rightWeight then leftCol else rightCol
+                end
+
+                secFrame.Parent = targetCol
+                secFrame.LayoutOrder = entry.order
+
+                if visible then
+                    local estWeight = math.max(1, #(entry.section._elements or {})) + 1
+                    if targetCol == leftCol then
+                        leftWeight += estWeight
+                    else
+                        rightWeight += estWeight
+                        rightVisibleCount += 1
+                    end
+                end
+            end
+        end
+
+        if rightVisibleCount == 0 then
+            gridLayout.Padding = UDim.new(0, 0)
+            rightCol.Visible = false
+            leftCol.Size = UDim2.new(1, 0, 0, 0)
+        else
+            gridLayout.Padding = UDim.new(0, colGap)
+            rightCol.Visible = true
+            local leftHalfGap = math.floor(colGap / 2)
+            local rightHalfGap = colGap - leftHalfGap
+            leftCol.Size = UDim2.new(0.5, -leftHalfGap, 0, 0)
+            rightCol.Size = UDim2.new(0.5, -rightHalfGap, 0, 0)
+        end
+    end
+
+    function grid:GetAttachTarget(): Frame
+        return leftCol
+    end
+
+    function grid:IsSingleColumn(): boolean
+        return self._isSingleColumn
+    end
+
+    function grid:Reflow()
+        reflow()
+    end
+
+    function grid:RegisterSection(section, sectionConfig)
+        local pref = "Auto"
+        if type(sectionConfig) == "table" then
+            if sectionConfig.Column == 1 or sectionConfig.Side == "Left" then
+                pref = "Left"
+            elseif sectionConfig.Column == 2 or sectionConfig.Side == "Right" then
+                pref = "Right"
+            end
+        end
+
+        table.insert(self._entries, {
+            section = section,
+            order = #self._entries + 1,
+            columnPref = pref,
+        })
+
+        if section and section._frame then
+            table.insert(
+                self._connections,
+                section._frame:GetPropertyChangedSignal("Visible"):Connect(function()
+                    task.defer(reflow)
+                end)
+            )
+        end
+        if section and section._container then
+            table.insert(
+                self._connections,
+                section._container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                    task.defer(reflow)
+                end)
+            )
+        end
+
+        reflow()
+    end
+
+    table.insert(
+        grid._connections,
+        gridFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflow)
+    )
+
+    function grid:Destroy()
+        for _, conn in ipairs(self._connections) do
+            conn:Disconnect()
+        end
+        table.clear(self._connections)
+        table.clear(self._entries)
+        if self._frame then
+            self._frame:Destroy()
+            self._frame = nil
+        end
+    end
+
+    task.defer(reflow)
+    return grid
 end
 
 return Bento

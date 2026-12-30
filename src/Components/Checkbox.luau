@@ -66,6 +66,11 @@ function Checkbox.new(parent: Instance, config: CheckboxConfig, window): Checkbo
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._checked = default
     self._callback = callback
 
@@ -138,8 +143,7 @@ function Checkbox.new(parent: Instance, config: CheckboxConfig, window): Checkbo
         Parent = self._frame,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(button.MouseEnter, function()

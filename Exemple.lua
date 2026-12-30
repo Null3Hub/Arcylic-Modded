@@ -163,7 +163,7 @@ local window = Library.CreateWindow({
     Title = "Acrylic UI",
     Subtitle = "acrylic.library",
     ConfigFolder = "ArcylicExecutorExample",
-    Logo = "rbxassetid://94586681223401",
+    Logo = "rbxassetid://72589331068814",
     Size = { Width = 760, Height = 520 },
     ToggleKey = Enum.KeyCode.RightControl,
     ClampToViewport = true,
@@ -171,7 +171,7 @@ local window = Library.CreateWindow({
 
 local dynamicIsland = window:CreateDynamicIsland({
     Title = "Acrylic UI",
-    Icon = "rbxassetid://94586681223401",
+    Icon = "rbxassetid://72589331068814",
     Duration = 4,
 })
 
@@ -228,10 +228,13 @@ local visualsSub = componentsTab:CreateSubTab("Visuals")
 local runtimeSub = componentsTab:CreateSubTab("Runtime API")
 
 local statusCard
-local sec1 = generalSub:CreateSection("SECTION 1: Basic Elements")
-local row1 = sec1:CreateRow({ 0.44, 0.28, 0.28 })
+local sec1 = generalSub:CreateSection({
+    Title = "Basic Elements",
+    Icon = "rbxassetid://10734898355",
+    Column = 1,
+})
 
-local actionButton = row1:Button({
+local actionButton = sec1:Button({
     Name = "Run Action",
     Tooltip = "Executes the primary hub action and pushes Dynamic Island telemetry.",
     Variant = "Primary",
@@ -254,7 +257,7 @@ local actionButton = row1:Button({
     end,
 })
 
-local espToggle = row1:Toggle({
+local espToggle = sec1:Toggle({
     Name = "Enable ESP",
     Default = true,
     Flag = "EnableESP",
@@ -275,7 +278,7 @@ local espToggle = row1:Toggle({
     end,
 })
 
-local autoFarmToggle = row1:Toggle({
+local autoFarmToggle = sec1:Toggle({
     Name = "Auto Farm",
     Default = false,
     Flag = "AutoFarm",
@@ -302,8 +305,7 @@ local autoFarmToggle = row1:Toggle({
     end,
 })
 
-local row2 = sec1:CreateRow({ 0.54, 0.46 })
-local walkSpeedSlider = row2:Slider({
+local walkSpeedSlider = sec1:Slider({
     Name = "Walkspeed",
     Min = 16,
     Max = 200,
@@ -321,7 +323,7 @@ local walkSpeedSlider = row2:Slider({
     end,
 })
 
-local flyKeybind = row2:Keybind({
+local flyKeybind = sec1:Keybind({
     Name = "Teleport Bind",
     Default = Enum.KeyCode.F,
     Flag = "FlyKeybind",
@@ -337,12 +339,14 @@ local flyKeybind = row2:Keybind({
     end,
 })
 
-local sec2 = generalSub:CreateSection("SECTION 2: Selection & Inputs")
-local row3 = sec2:CreateRow({ 0.5, 0.5 })
+local sec2 = generalSub:CreateSection({
+    Title = "Selection & Inputs",
+    Icon = "rbxassetid://10723407389",
+    Column = 2,
+})
 
-local targetDropdown = row3:Dropdown({
+local targetDropdown = sec2:Dropdown({
     Name = "Select Region",
-    Inline = true,
     Options = { "North America", "Europe", "South America", "Asia Pacific" },
     DefaultOptionIcon = "rbxassetid://88132848916505",
     Default = "North America",
@@ -355,7 +359,7 @@ local targetDropdown = row3:Dropdown({
     end,
 })
 
-local accentPicker = row3:ColorPicker({
+local accentPicker = sec2:ColorPicker({
     Name = "Accent Color",
     Default = themeSnapshot.Accent,
     Flag = "AccentColor",
@@ -382,12 +386,10 @@ local accentPicker = row3:ColorPicker({
     end,
 })
 
-local row4 = sec2:CreateRow({ 0.5, 0.5 })
-local statusBox = row4:TextBox({
+local statusBox = sec2:TextBox({
     Name = "Custom Value",
-    Inline = true,
     Default = "",
-    Placeholder = "Enter custom value...",
+    Placeholder = "Enter value...",
     Flag = "StatusMessage",
     Callback = function(text, enterPressed)
         if enterPressed and text ~= "" then
@@ -403,57 +405,67 @@ local statusBox = row4:TextBox({
     end,
 })
 
-local infoParagraph = row4:Paragraph({
+local infoParagraph = sec2:Paragraph({
     Title = "Library Info",
     Content = "Version: " .. tostring(libraryInfo.Version) .. "  •  " .. tostring(
         #libraryInfo.Components
     ) .. " Components ready.",
 })
 
-local sec3 = generalSub:CreateSection("SECTION 3: Status")
-local row5 = sec3:CreateRow({ 0.45, 0.55 })
-statusCard = row5:StatusCard({
+local sec3 = generalSub:CreateSection({
+    Title = "Status",
+    Icon = "rbxassetid://10709775704",
+    Column = 1,
+})
+statusCard = sec3:StatusCard({
     Label = "Active Component:",
     Value = "Ready",
 })
 
--- Visuals Sub-Tab (3-Column Narrow Fit + Checkbox + MultiSelect Dropdown + Executor Image)
-local visSec = visualsSub:CreateSection("SECTION 1: Visuals & Media")
-local espRow = visSec:CreateRow({ 0.34, 0.33, 0.33 })
-espRow:Toggle({
+-- Visuals Sub-Tab (2-Column Section Card Grid + Checkbox + MultiSelect Dropdown + Executor Image)
+local visSec = visualsSub:CreateSection({
+    Title = "Player Overlays",
+    Icon = "rbxassetid://112235310154264",
+    Column = 1,
+})
+visSec:Toggle({
     Name = "Show Level",
     Default = true,
     Flag = "VisualShowLevel",
     Callback = function() end,
 })
-espRow:Toggle({
+visSec:Toggle({
     Name = "Show Distance",
     Default = true,
     Flag = "VisualShowDistance",
     Callback = function() end,
 })
-espRow:Toggle({
+visSec:Toggle({
     Name = "Player Outline",
     Default = false,
     Flag = "VisualPlayerOutline",
     Callback = function() end,
 })
-
-local visCheckRow = visSec:CreateRow({ 0.5, 0.5 })
-visCheckRow:Checkbox({
+visSec:Checkbox({
     Name = "Team Check",
     Default = true,
     Flag = "VisualTeamCheck",
     Callback = function() end,
 })
-visCheckRow:Checkbox({
+visSec:Checkbox({
     Name = "Show Healthbar",
     Default = true,
     Flag = "VisualHealthbar",
     Callback = function() end,
 })
 
-local weaponsDropdown = visSec:Dropdown({
+local visMediaSec = visualsSub:CreateSection({
+    Title = "Weapons & Media",
+    Icon = "rbxassetid://10734898355",
+    Column = 2,
+})
+
+local weaponsDropdown = visMediaSec:Dropdown({
     Name = "Allowed Weapons",
     Description = "Multi-select dropdown with icons and search.",
     Options = { "Sword", "Bow", "Magic", "Melee" },
@@ -467,7 +479,7 @@ local weaponsDropdown = visSec:Dropdown({
     end,
 })
 
-local fovSlider = visSec:Slider({
+local fovSlider = visMediaSec:Slider({
     Name = "FOV Radius",
     Min = 30,
     Max = 360,
@@ -478,17 +490,19 @@ local fovSlider = visSec:Slider({
 })
 local _ = fovSlider
 
-local previewImage = visSec:Image({
+local previewImage = visMediaSec:Image({
     Image = "rbxassetid://10709775704",
     AspectRatio = "16:9",
     Radius = 8,
     ScaleType = Enum.ScaleType.Fit,
 })
 
--- Runtime API Sub-Tab
+-- Runtime API Sub-Tab (2-Column Section Card Grid)
 local runtimeSection = runtimeSub:CreateSection({
     Title = "Programmatic Methods",
-    Description = "Set values, block/unblock controls, update HUDs, and manage window state at runtime.",
+    Description = "Set values and update controls at runtime.",
+    Icon = "rbxassetid://10734898355",
+    Column = 1,
 })
 
 runtimeSection:Button({
@@ -546,7 +560,14 @@ runtimeSection:Button({
     end,
 })
 
-runtimeSection:Button({
+local runtimeWindowSec = runtimeSub:CreateSection({
+    Title = "Theme & Window API",
+    Description = "Runtime theme, search, and visibility helpers.",
+    Icon = "rbxassetid://10723356507",
+    Column = 2,
+})
+
+runtimeWindowSec:Button({
     Name = "Reset Theme to Monochrome",
     Callback = function()
         Library.ResetTheme()
@@ -555,7 +576,14 @@ runtimeSection:Button({
     end,
 })
 
-runtimeSection:Button({
+runtimeWindowSec:Button({
+    Name = "Open Spotlight Search",
+    Callback = function()
+        window:OpenSearch()
+    end,
+})
+
+runtimeWindowSec:Button({
     Name = "Toggle Window For One Second",
     Callback = function()
         window:Toggle()
@@ -569,8 +597,10 @@ runtimeSection:Button({
 -- 5. Controls Tab (Live DynamicIsland & External Tracker Controls)
 -- ============================================================================
 local interactiveSection = controlsTab:CreateSection({
-    Title = "External HUD & Telemetry Controls",
-    Description = "Customize DynamicIsland telemetry, docking, and TrackerCard readouts.",
+    Title = "Telemetry & HUD Controls",
+    Description = "Customize DynamicIsland title and TrackerCard rate.",
+    Icon = "rbxassetid://10734898355",
+    Column = 1,
 })
 
 interactiveSection:Slider({
@@ -590,7 +620,7 @@ interactiveSection:Slider({
 interactiveSection:TextBox({
     Name = "Custom Island Title",
     Default = "",
-    Placeholder = "Update DynamicIsland title on Enter...",
+    Placeholder = "Update title on Enter...",
     Callback = function(text, enterPressed)
         if enterPressed and text ~= "" then
             dynamicIsland:Configure({ Title = text })
@@ -598,14 +628,21 @@ interactiveSection:TextBox({
     end,
 })
 
-interactiveSection:Button({
+local hudDockSection = controlsTab:CreateSection({
+    Title = "Docking & Positioning",
+    Description = "Dock or recenter the external DynamicIsland HUD.",
+    Icon = "rbxassetid://10723356507",
+    Column = 2,
+})
+
+hudDockSection:Button({
     Name = "Dock DynamicIsland Top",
     Callback = function()
         dynamicIsland:DockTo(window)
     end,
 })
 
-interactiveSection:Button({
+hudDockSection:Button({
     Name = "Reset DynamicIsland Center",
     Callback = function()
         dynamicIsland:ReturnToTopCenter(true)

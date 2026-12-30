@@ -5,7 +5,6 @@ local Colors = require(script.Parent.Parent.Constants.Colors)
 local Sizes = require(script.Parent.Parent.Constants.Sizes)
 local Fonts = require(script.Parent.Parent.Constants.Fonts)
 local Defaults = require(script.Parent.Parent.Constants.Defaults)
-local Icons = require(script.Parent.Parent.Constants.Icons)
 
 local TextBox = {}
 TextBox.__index = TextBox
@@ -13,7 +12,6 @@ setmetatable(TextBox, { __index = BaseComponent })
 local ComponentDefaults = Defaults.Components or {}
 local CommonDefaults = ComponentDefaults.Common or {}
 local TextBoxDefaults = ComponentDefaults.TextBox or {}
-local ComponentIcons = Icons.Components or {}
 local TextBoxSizes = Sizes.TextBox or {}
 
 export type TextBoxConfig = {
@@ -37,8 +35,6 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
     local placeholder = config.Placeholder or TextBoxDefaults.Placeholder or "Enter text..."
     local description = Create.GetDescription(config)
     local hasDescription = description ~= nil
-    local inline = (config.Inline == true or config.FullWidth == true or name == "")
-        and not hasDescription
     local height = hasDescription
             and (TextBoxSizes.HeightWithDescription or CommonDefaults.HeightWithDescription or 50)
         or Sizes.TextBox.Height
@@ -50,6 +46,16 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         Flag = config.Flag,
         Window = window,
     })
+
+    local inline = (
+        config.FullWidth == true
+        or name == ""
+        or (config.Inline == true and not self._isSectionRow)
+    ) and not hasDescription
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
 
     self._callback = config.Callback or function() end
     self._text = tostring(config.Default or TextBoxDefaults.DefaultText or "")
@@ -97,14 +103,9 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -(TextBoxSizes.IconRightOffset or 165), 0.5, 0),
         Size = UDim2.new(0, TextBoxSizes.IconSize or 18, 0, TextBoxSizes.IconSize or 18),
-        Visible = not inline,
+        Visible = false,
         Parent = self._frame,
     })
-    if not inline then
-        Create.ApplyIcon(self._icon, nil, ComponentIcons.TextBox)
-    else
-        self._icon.Visible = false
-    end
 
     self._container = Create.Instance("Frame", {
         Name = "TextBoxContainer",
@@ -151,8 +152,35 @@ function TextBox.new(parent: Instance, config: TextBoxConfig?, window)
         Parent = self._container,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    if not inline then
+        local function syncResponsiveTextBox()
+            if not self._frame or not self._frame.Parent or not self._container then
+                return
+            end
+            local absW = self._frame.AbsoluteSize.X
+            if absW <= 0 then
+                return
+            end
+            local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+            local inputW =
+                math.clamp(math.floor(logicalW * 0.44), 86, Sizes.TextBox.InputWidth or 145)
+            local inputH = if self._isSectionRow then 24 else (TextBoxSizes.InputHeight or 26)
+            self._container.Size = UDim2.fromOffset(inputW, inputH)
+            self._container.Position = UDim2.new(1, -(TextBoxSizes.InputRightOffset or 10), 0.5, 0)
+            if self._icon then
+                self._icon.Visible = false
+            end
+            local padRight = inputW + 20
+            self._label.Size = UDim2.new(1, -padRight, 0, Sizes.Component.LabelHeight or 20)
+            if descLabel then
+                descLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.DescriptionHeight or 14)
+            end
+        end
+        self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncResponsiveTextBox)
+        task.defer(syncResponsiveTextBox)
+    end
+
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(self._frame.MouseEnter, function()

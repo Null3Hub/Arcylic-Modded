@@ -156,6 +156,11 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = if hasDescription then 46 else 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._options = options
     self._optionIcons = optionIcons
     self._defaultOptionIcon = config.DefaultOptionIcon or OPTION_DEFAULT_ICON
@@ -171,7 +176,8 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
     self._targetPopupPos = UDim2.new()
     self._popupOpenUp = false
     self._name = name
-    self._inline = (config.Inline == true or config.FullWidth == true) and not hasDescription
+    self._inline = (config.FullWidth == true or (config.Inline == true and not self._isSectionRow))
+        and not hasDescription
 
     self._label = Create.ComponentLabel(
         self._frame,
@@ -214,10 +220,8 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         BackgroundTransparency = if self._inline
             then 1
             else (CommonDefaults.ControlTransparency or 0.04),
-        AnchorPoint = if self._inline then Vector2.zero else Vector2.new(0, 0.5),
-        Position = if self._inline
-            then UDim2.fromOffset(0, 0)
-            else UDim2.new(1, -(DropdownSizes.DisplayRightOffset or 145), 0.5, 0),
+        AnchorPoint = if self._inline then Vector2.zero else Vector2.new(1, 0.5),
+        Position = if self._inline then UDim2.fromOffset(0, 0) else UDim2.new(1, -10, 0.5, 0),
         BorderSizePixel = 0,
         Size = if self._inline
             then UDim2.fromScale(1, 1)
@@ -225,11 +229,38 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
                 0,
                 DropdownSizes.DisplayWidth or 135,
                 0,
-                DropdownSizes.DisplayHeight or 26
+                if self._isSectionRow then 24 else (DropdownSizes.DisplayHeight or 26)
             ),
         ZIndex = DropdownLayers.Display or 2,
         Parent = self._frame,
     })
+
+    if not self._inline then
+        local function syncResponsiveDropdown()
+            if not self._frame or not self._frame.Parent or not self._display then
+                return
+            end
+            local absW = self._frame.AbsoluteSize.X
+            if absW <= 0 then
+                return
+            end
+            local logicalW = absW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+            local displayW =
+                math.clamp(math.floor(logicalW * 0.44), 86, DropdownSizes.DisplayWidth or 135)
+            local displayH = if self._isSectionRow then 24 else (DropdownSizes.DisplayHeight or 26)
+            self._display.Size = UDim2.fromOffset(displayW, displayH)
+            self._display.Position = UDim2.new(1, -10, 0.5, 0)
+            local padRight = displayW + 22
+            if self._label then
+                self._label.Size = UDim2.new(1, -padRight, 0, Sizes.Component.LabelHeight or 20)
+            end
+            if descLabel then
+                descLabel.Size = UDim2.new(1, -padRight, 0, Sizes.Component.DescriptionHeight or 14)
+            end
+        end
+        self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), syncResponsiveDropdown)
+        task.defer(syncResponsiveDropdown)
+    end
 
     if not self._inline then
         Create.Corner(self._display, Sizes.Corner.Medium)
@@ -307,8 +338,7 @@ function Dropdown.new(parent: Instance, config: DropdownConfig, window): Dropdow
         end
     end)
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
     self._optionEntries = {}
 

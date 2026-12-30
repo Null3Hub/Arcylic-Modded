@@ -73,15 +73,33 @@ function ContentSection.new(tab, config)
     local hasDescription = description ~= nil
     local actionText = sectionConfig.ActionText
     local actionCallback = sectionConfig.ActionCallback
-    local headerHeight = hasDescription and 42 or 22
+    local headerHeight = if hasDescription then 46 else 34
+
+    local sectionGrid = tab._sectionGrid
+    if not sectionGrid and type(tab._EnsureSectionGrid) == "function" then
+        sectionGrid = tab:_EnsureSectionGrid()
+    end
+    local targetParent = if sectionGrid and type(sectionGrid.GetAttachTarget) == "function"
+        then sectionGrid:GetAttachTarget()
+        else (tab._body or tab._content)
 
     local self = BaseComponent.new(ContentSection, {
-        Parent = tab._body or tab._content,
+        Parent = targetParent,
         Size = UDim2.new(1, 0, 0, 0),
-        BackgroundTransparency = 1,
-        Corner = false,
-        Stroke = false,
+        BackgroundColor3 = Colors.Background,
+        BackgroundTransparency = 0.02,
+        Corner = true,
+        CornerRadius = Sizes.Corner.Large or 12,
+        StrokeColor = Colors.Border,
+        StrokeTransparency = 0.18,
+        Shadow = {
+            Transparency = 0.48,
+            BlurRadius = 10,
+            Offset = UDim2.fromOffset(0, 3),
+            ShowBehindParent = false,
+        },
         Blockable = false,
+        SectionRow = false,
         Window = tab._window,
         Properties = {
             AutomaticSize = Enum.AutomaticSize.Y,
@@ -89,11 +107,17 @@ function ContentSection.new(tab, config)
         },
     })
 
+    if self._stroke then
+        self._stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner
+        self._stroke.LineJoinMode = Enum.LineJoinMode.Round
+    end
+
     self._tab = tab
     self._window = tab._window
     self._title = title
+    self._sectionConfig = sectionConfig
     self._elements = {}
-    Create.ListLayout(self._frame, 6)
+    Create.ListLayout(self._frame, 0)
 
     self._header = Create.Instance("Frame", {
         Name = "Header",
@@ -103,6 +127,22 @@ function ContentSection.new(tab, config)
         Parent = self._frame,
     })
 
+    self._icon = Create.Instance("ImageLabel", {
+        Name = "Icon",
+        BackgroundTransparency = 1,
+        ImageColor3 = Colors.Accent,
+        Position = UDim2.fromOffset(12, 10),
+        Size = UDim2.fromOffset(14, 14),
+        ScaleType = Enum.ScaleType.Fit,
+        Parent = self._header,
+    })
+    Create.ApplyIcon(
+        self._icon,
+        sectionConfig.Icon,
+        ComponentIcons.Tab or ComponentIcons.Button or "rbxassetid://10734898355"
+    )
+
+    local rightLabelInset = if actionText and actionText ~= "" then 116 else 44
     self._label = Create.Instance("TextLabel", {
         Name = "Title",
         FontFace = Fonts.Bold,
@@ -110,12 +150,18 @@ function ContentSection.new(tab, config)
         Text = formattedTitle,
         RichText = usesRichText,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         TextSize = 13,
-        Position = UDim2.new(0, 2, 0, 2),
-        Size = UDim2.new(1, -90, 0, 18),
+        Position = UDim2.fromOffset(32, 8),
+        Size = UDim2.new(1, -rightLabelInset, 0, 18),
         Parent = self._header,
     })
+
+    local fitTitleConn = Create.FitLabelText(self._label, 13, 10)
+    if fitTitleConn then
+        table.insert(self._connections, fitTitleConn)
+    end
 
     if actionText and actionText ~= "" then
         local actionBtn = Create.Instance("TextButton", {
@@ -125,10 +171,10 @@ function ContentSection.new(tab, config)
             Text = tostring(actionText),
             TextXAlignment = Enum.TextXAlignment.Right,
             BackgroundTransparency = 1,
-            TextSize = 12,
+            TextSize = 11,
             AnchorPoint = Vector2.new(1, 0),
-            Position = UDim2.new(1, -2, 0, 4),
-            Size = UDim2.new(0, 80, 0, 20),
+            Position = UDim2.new(1, -12, 0, 7),
+            Size = UDim2.new(0, 76, 0, 20),
             Parent = self._header,
         })
         self:Connect(actionBtn.MouseButton1Click, function()
@@ -151,8 +197,8 @@ function ContentSection.new(tab, config)
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         TextSize = Fonts.Size.Tiny,
-        Position = UDim2.new(0, 2, 0, 24),
-        Size = UDim2.new(1, -4, 0, Sizes.Component.DescriptionHeight or 14),
+        Position = UDim2.fromOffset(32, 26),
+        Size = UDim2.new(1, -44, 0, Sizes.Component.DescriptionHeight or 14),
         Visible = hasDescription,
         Parent = self._header,
     })
@@ -160,10 +206,10 @@ function ContentSection.new(tab, config)
     self._separator = Create.Instance("Frame", {
         Name = "Separator",
         BackgroundColor3 = Colors.Border,
-        BackgroundTransparency = 1,
+        BackgroundTransparency = 0.25,
         BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 0, 0),
-        Visible = false,
+        Size = UDim2.new(1, 0, 0, 1),
+        Visible = true,
         LayoutOrder = 1,
         Parent = self._frame,
     })
@@ -176,8 +222,28 @@ function ContentSection.new(tab, config)
         LayoutOrder = 2,
         Parent = self._frame,
     })
+    self._container:SetAttribute("SectionCardBody", true)
 
-    Create.ListLayout(self._container, 8)
+    Create.Padding(self._container, 4, 6, 6, 6)
+    Create.ListLayout(self._container, 2)
+
+    if sectionGrid and type(sectionGrid.RegisterSection) == "function" then
+        sectionGrid:RegisterSection(self, sectionConfig)
+    end
+
+    self:OnThemeChanged(function()
+        self._frame.BackgroundColor3 = Colors.Background
+        if self._stroke then
+            self._stroke.Color = Colors.Border
+        end
+        self._icon.ImageColor3 = Colors.Accent
+        local updatedText, updatedRich = formatSectionTitle(sectionConfig.Prefix, title)
+        self._label.RichText = updatedRich
+        self._label.Text = updatedText
+        self._label.TextColor3 = Colors.Text
+        self._description.TextColor3 = Colors.TextDark
+        self._separator.BackgroundColor3 = Colors.Border
+    end)
 
     return self
 end

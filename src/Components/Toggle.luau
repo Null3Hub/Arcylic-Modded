@@ -67,6 +67,11 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+    end
+
     self._enabled = default
     self._callback = callback
     self._switchWidth = Sizes.Toggle.Width or 36
@@ -197,8 +202,7 @@ function Toggle.new(parent: Instance, config: ToggleConfig, window): ToggleObjec
         Parent = self._frame,
     })
 
-    local normalBg = CommonDefaults.SurfaceTransparency or 0.22
-    local hoverBg = CommonDefaults.HoverTransparency or 0.1
+    local normalBg, hoverBg = Create.GetRowTransparencies(self)
     self._hovered = false
 
     self:Connect(button.MouseEnter, function()

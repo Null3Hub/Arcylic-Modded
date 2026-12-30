@@ -50,6 +50,7 @@ export type WindowConfig = {
     ConfigFolder: string?,
     Parent: Instance?,
     ClampToViewport: boolean?,
+    UnlockMouse: boolean?,
 }
 
 export type ButtonConfig = {

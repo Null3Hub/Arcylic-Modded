@@ -32,18 +32,23 @@ export type BaseConfig = {
     StrokeThickness: number?,
     Shadow: (boolean | { [string]: any })?,
     Blockable: boolean?,
+    SectionRow: boolean?,
+    SectionForceBackground: boolean?,
+    ForceStroke: boolean?,
     Flag: string?,
     Window: any?,
 }
 
-local function buildFrameProperties(config: BaseConfig): { [string]: any }
+local function buildFrameProperties(config: BaseConfig, isSectionRow: boolean): { [string]: any }
+    local defaultBgTrans = if isSectionRow and not config.SectionForceBackground
+        then 1
+        elseif config.BackgroundTransparency ~= nil then config.BackgroundTransparency
+        else CommonDefaults.SurfaceTransparency or 0.1
     local frameProperties = {
         Name = RandomString.new(),
         PreserveName = true,
         BackgroundColor3 = config.BackgroundColor3 or Colors.Secondary,
-        BackgroundTransparency = if config.BackgroundTransparency ~= nil
-            then config.BackgroundTransparency
-            else CommonDefaults.SurfaceTransparency or 0.1,
+        BackgroundTransparency = defaultBgTrans,
         BorderSizePixel = 0,
         Size = config.Size or UDim2.new(1, 0, 0, 44),
         Parent = config.Parent,
@@ -67,19 +72,30 @@ function BaseComponent.new(classTable: any?, config: BaseConfig)
         setmetatable(classTable, { __index = BaseComponent })
     end
 
+    local isSectionRow = config.SectionRow ~= false and Create.IsSectionRowParent(config.Parent)
+
     local self = setmetatable({}, classTable or BaseComponent)
     self._connections = {}
     self._blocked = false
+    self._isSectionRow = isSectionRow
     self._flag = config.Flag
     self._window = config.Window
 
-    self._frame = Create.Instance(config.Class or "Frame", buildFrameProperties(config))
+    self._frame =
+        Create.Instance(config.Class or "Frame", buildFrameProperties(config, isSectionRow))
 
     if config.Corner ~= false then
-        Create.Corner(self._frame, config.CornerRadius or Sizes.Corner.Large)
+        local radius = if isSectionRow
+            then (config.CornerRadius or Sizes.Corner.Medium or 8)
+            else (config.CornerRadius or Sizes.Corner.Large)
+        Create.Corner(self._frame, radius)
     end
 
-    if config.Stroke ~= false then
+    local useStroke = if isSectionRow
+        then (config.ForceStroke == true and config.Stroke ~= false)
+        else (config.Stroke ~= false)
+
+    if useStroke then
         self._stroke = Create.Stroke(
             self._frame,
             config.StrokeColor,
@@ -88,11 +104,13 @@ function BaseComponent.new(classTable: any?, config: BaseConfig)
         )
     end
 
-    local bgTransparency = if config.BackgroundTransparency ~= nil
-        then config.BackgroundTransparency
+    local bgTransparency = if isSectionRow and not config.SectionForceBackground
+        then 1
+        elseif config.BackgroundTransparency ~= nil then config.BackgroundTransparency
         else CommonDefaults.SurfaceTransparency or 0.1
-    local shouldAttachShadow = if config.Shadow ~= nil
-        then config.Shadow ~= false
+    local shouldAttachShadow = if isSectionRow
+        then false
+        elseif config.Shadow ~= nil then config.Shadow ~= false
         else (config.Stroke ~= false and bgTransparency < 1)
 
     if shouldAttachShadow then

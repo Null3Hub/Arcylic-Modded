@@ -35,7 +35,11 @@ function Paragraph.new(parent: Instance, config)
         Parent = self._frame,
     })
 
-    Create.Padding(bodyFrame, 10, 10, 12, 12)
+    if self._isSectionRow then
+        Create.Padding(bodyFrame, 6, 8, 10, 10)
+    else
+        Create.Padding(bodyFrame, 10, 10, 12, 12)
+    end
 
     local iconName = config and config.Icon
     if iconName ~= nil then

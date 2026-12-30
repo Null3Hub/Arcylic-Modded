@@ -14,7 +14,7 @@ local Icons = {
         Search = "rbxassetid://128765590084906",
         Help = "rbxassetid://10709775704",
         Settings = "rbxassetid://11293977610",
-        Logo = "rbxassetid://94586681223401",
+        Logo = "rbxassetid://72589331068814",
     },
 
     Components = {

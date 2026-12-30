@@ -65,8 +65,18 @@ local Sizes = {
 
     -- Minimum window size (for resizing)
     MinWindow = {
-        Width = 600,
-        Height = 380,
+        Width = 420,
+        Height = 340,
+    },
+
+    -- Responsive 2-column section card grid thresholds
+    SectionGrid = {
+        CollapseWidth = 460,
+        WideThreshold = 600,
+        ColumnGap = 12,
+        CompactColumnGap = 8,
+        RowGap = 12,
+        CompactRowGap = 8,
     },
 
     -- Maximum window size (for resizing)

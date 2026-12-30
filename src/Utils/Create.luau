@@ -707,6 +707,30 @@ function Create.Description(
     }) :: TextLabel
 end
 
+function Create.IsSectionRowParent(parent: Instance?): boolean
+    local current = parent
+    local depth = 0
+    while current and depth < 4 do
+        if current:GetAttribute("SectionCardBody") == true then
+            return true
+        end
+        current = current.Parent
+        depth += 1
+    end
+    return false
+end
+
+function Create.GetRowTransparencies(component: any): (number, number, number)
+    local commonDefaults = (Constants.Defaults.Components and Constants.Defaults.Components.Common)
+        or {}
+    if component and component._isSectionRow then
+        return 1, 0.58, 0.38
+    end
+    return (commonDefaults.SurfaceTransparency or 0.1),
+        (commonDefaults.HoverTransparency or 0.02),
+        (commonDefaults.PressedTransparency or 0)
+end
+
 function Create.Blockable(target: any, frame: Instance)
     target._blocked = false
     local messages = Constants.Defaults.Messages or {}

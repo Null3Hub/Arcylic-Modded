@@ -45,7 +45,7 @@ window = AcrylicUI.CreateWindow({
 
 local dynamicIsland = window:CreateDynamicIsland({
     Title = "Acrylic UI",
-    Icon = "rbxassetid://94586681223401",
+    Icon = "rbxassetid://72589331068814",
     Duration = 4,
 })
 
@@ -64,10 +64,13 @@ local subControlsSub = componentsTab:CreateSubTab("Controls")
 local statusCard
 local trackerCard
 
-local sec1 = generalSub:CreateSection("SECTION 1: Basic Elements")
+local sec1 = generalSub:CreateSection({
+    Title = "Basic Elements",
+    Icon = "rbxassetid://10734898355",
+    Column = 1,
+})
 
-local row1 = sec1:CreateRow({ 0.5, 0.25, 0.25 })
-row1:Button({
+sec1:Button({
     Name = "Click Me / Execute",
     Variant = "Primary",
     Icon = "rbxassetid://10734898355",
@@ -89,7 +92,7 @@ row1:Button({
     end,
 })
 
-row1:Toggle({
+sec1:Toggle({
     Name = "Enable ESP",
     Default = true,
     Flag = "DemoEnableESP",
@@ -110,7 +113,7 @@ row1:Toggle({
     end,
 })
 
-row1:Toggle({
+sec1:Toggle({
     Name = "Auto Farm",
     Default = false,
     Flag = "DemoAutoFarm",
@@ -146,8 +149,7 @@ row1:Toggle({
     end,
 })
 
-local row2 = sec1:CreateRow({ 0.5, 0.5 })
-row2:Slider({
+sec1:Slider({
     Name = "Walkspeed",
     Min = 16,
     Max = 150,
@@ -161,7 +163,7 @@ row2:Slider({
     end,
 })
 
-row2:Keybind({
+sec1:Keybind({
     Name = "Teleport Bind",
     Default = Enum.KeyCode.F,
     Flag = "DemoTeleportKey",
@@ -177,12 +179,14 @@ row2:Keybind({
     end,
 })
 
-local sec2 = generalSub:CreateSection("SECTION 2: Selection & Inputs")
+local sec2 = generalSub:CreateSection({
+    Title = "Selection & Inputs",
+    Icon = "rbxassetid://10723407389",
+    Column = 2,
+})
 
-local row3 = sec2:CreateRow({ 0.5, 0.5 })
-row3:Dropdown({
+sec2:Dropdown({
     Name = "Select Region",
-    Inline = true,
     Options = { "North America", "Europe", "South America", "Asia Pacific" },
     DefaultOptionIcon = "rbxassetid://88132848916505",
     Default = "North America",
@@ -201,7 +205,7 @@ row3:Dropdown({
     end,
 })
 
-row3:ColorPicker({
+sec2:ColorPicker({
     Name = "Accent Color",
     Default = Color3.fromRGB(255, 255, 255),
     Flag = "DemoAccentColor",
@@ -220,12 +224,9 @@ row3:ColorPicker({
     end,
 })
 
-local _, leftCol, rightCol = sec2:CreateColumns({ 0.5, 0.5 })
-
-leftCol:TextBox({
-    Name = "",
-    Inline = true,
-    Placeholder = "Enter custom value...",
+sec2:TextBox({
+    Name = "Custom Value",
+    Placeholder = "Enter value...",
     Flag = "DemoCustomValue",
     Callback = function(text, enterPressed)
         if statusCard and text ~= "" then
@@ -241,56 +242,70 @@ leftCol:TextBox({
     end,
 })
 
-local sec3 = leftCol:CreateSection("SECTION 3: Media & Status")
+local sec3 = generalSub:CreateSection({
+    Title = "Media & Status",
+    Icon = "rbxassetid://10709775704",
+    Column = 1,
+})
 statusCard = sec3:StatusCard({
     Title = "Active Component:",
     Value = "f77319-6-final",
-    Width = 148,
     Height = 62,
 })
 
-rightCol:Paragraph({
+local sec4 = generalSub:CreateSection({
+    Title = "Notes & Info",
+    Icon = "rbxassetid://10709775704",
+    Column = 2,
+})
+sec4:Paragraph({
     Title = "Paragraph",
     Content = "This component displays descriptive information, system messages, or changelogs dynamically inside sections.",
 })
 
--- Visuals Sub-Tab (3-Column Narrow Fit + Checkbox Showcase)
-local visSec = visualsSub:CreateSection("SECTION 1: Visual Overlays")
-local visRow = visSec:CreateRow({ 0.34, 0.33, 0.33 })
-visRow:Toggle({
+-- Visuals Sub-Tab (2-Column Section Card Grid + Aligned Rows)
+local visSec1 = visualsSub:CreateSection({
+    Title = "Player Overlays",
+    Icon = "rbxassetid://112235310154264",
+    Column = 1,
+})
+visSec1:Toggle({
     Name = "Show Level",
     Default = true,
     Flag = "VisualLevel",
     Callback = function() end,
 })
-visRow:Toggle({
+visSec1:Toggle({
     Name = "Show Distance",
     Default = true,
     Flag = "VisualDistance",
     Callback = function() end,
 })
-visRow:Toggle({
+visSec1:Toggle({
     Name = "Player Outline",
     Default = false,
     Flag = "VisualOutline",
     Callback = function() end,
 })
-
-local visRow2 = visSec:CreateRow({ 0.5, 0.5 })
-visRow2:Checkbox({
+visSec1:Checkbox({
     Name = "Team Check",
     Default = true,
     Flag = "VisualTeamCheck",
     Callback = function() end,
 })
-visRow2:Checkbox({
+visSec1:Checkbox({
     Name = "Show Healthbar",
     Default = true,
     Flag = "VisualHealthbar",
     Callback = function() end,
 })
 
-visSec:Slider({
+local visSec2 = visualsSub:CreateSection({
+    Title = "FOV & Rendering",
+    Icon = "rbxassetid://10734898355",
+    Column = 2,
+})
+visSec2:Slider({
     Name = "FOV Circle Radius",
     Min = 40,
     Max = 360,
@@ -299,16 +314,19 @@ visSec:Slider({
     Flag = "VisualFov",
     Callback = function() end,
 })
-visSec:Paragraph({
+visSec2:Paragraph({
     Title = "Visual Settings",
     Content = "Configure ESP rendering, capture exclusion, and highlight tint colors here.",
 })
 
 -- Sub Controls Tab
-local subCtrlSec = subControlsSub:CreateSection("SECTION 1: Sub-Tab Controls")
+local subCtrlSec = subControlsSub:CreateSection({
+    Title = "Sub-Tab Controls",
+    Icon = "rbxassetid://10723356507",
+    Column = 1,
+})
 subCtrlSec:Dropdown({
     Name = "Active Preset",
-    Inline = true,
     Options = { "Legit", "Semi-Rage", "Minimal" },
     Default = "Legit",
     Callback = function() end,
@@ -383,11 +401,13 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- Controls Tab (Full-width standard controls)
+-- Controls Tab (2-Column Section Card Grid)
 -- ============================================================================
 local interactiveSection = controlsTab:CreateSection({
-    Title = "SECTION 1: Workspace Controls",
-    Description = "Full-width standard controls reusing the same shared components.",
+    Title = "Workspace Controls",
+    Description = "Aligned label-control rows inside responsive cards.",
+    Icon = "rbxassetid://10734898355",
+    Column = 1,
 })
 
 interactiveSection:Toggle({
@@ -428,6 +448,36 @@ interactiveSection:TextBox({
         if enterPressed then
             print("[Studio] Label:", text)
         end
+    end,
+})
+
+local trackerActionsSection = controlsTab:CreateSection({
+    Title = "Tracker Output",
+    Description = "Quick status & telemetry presets.",
+    Icon = "rbxassetid://10723356507",
+    Column = 2,
+})
+
+trackerActionsSection:Toggle({
+    Name = "Highlight Status",
+    Default = true,
+    Callback = function(enabled)
+        if trackerCard then
+            trackerCard:SetStatus(enabled and "Running" or "Idle", enabled and "Running" or "Idle")
+        end
+    end,
+})
+
+trackerActionsSection:Button({
+    Name = "Test Island Alert",
+    Variant = "Primary",
+    Callback = function()
+        dynamicIsland:ShowStatus({
+            Title = "Workspace Test",
+            Counters = { "Layout: 2-Column Grid", "Mode: Monochrome" },
+            State = "Success",
+            Duration = 3,
+        })
     end,
 })
 

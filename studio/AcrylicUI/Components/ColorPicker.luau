@@ -83,6 +83,13 @@ function ColorPicker.new(parent: Instance, config, window)
         Window = window,
     })
 
+    if self._isSectionRow then
+        height = hasDescription and 46 or 36
+        self._frame.Size = UDim2.new(1, 0, 0, height)
+        normalBg, hoverBg = Create.GetRowTransparencies(self)
+        self._frame.BackgroundTransparency = normalBg
+    end
+
     self._callback = config.Callback or function() end
     self._defaultColor = defaultColor
     self._color = defaultColor

@@ -646,8 +646,18 @@ function Tab:CreateSubTab(name: string)
         _content = subContent,
         _body = subBody,
         _elements = {},
+        _sectionGrid = nil,
         _pill = pill,
     }
+
+    subTab._EnsureSectionGrid = function(targetSubTab)
+        if not targetSubTab._sectionGrid then
+            targetSubTab._sectionGrid = Bento.SectionGrid(subBody, ownerTab._window, {
+                LayoutOrder = 2,
+            })
+        end
+        return targetSubTab._sectionGrid
+    end
 
     local function addSubEl(el)
         table.insert(subTab._elements, el)
@@ -797,6 +807,10 @@ function Tab:CreateSubTab(name: string)
             end
         end
         table.clear(subTab._elements)
+        if subTab._sectionGrid then
+            subTab._sectionGrid:Destroy()
+            subTab._sectionGrid = nil
+        end
         subContent:Destroy()
         pill:Destroy()
     end
@@ -836,6 +850,15 @@ end
 -- Content helpers
 function Tab:GetContent()
     return self._content
+end
+
+function Tab:_EnsureSectionGrid()
+    if not self._sectionGrid then
+        self._sectionGrid = Bento.SectionGrid(self._content, self._window, {
+            LayoutOrder = 2,
+        })
+    end
+    return self._sectionGrid
 end
 
 function Tab:CreateSection(config)
@@ -934,6 +957,11 @@ function Tab:Destroy()
         end
     end
     table.clear(self._elements)
+
+    if self._sectionGrid then
+        self._sectionGrid:Destroy()
+        self._sectionGrid = nil
+    end
 
     if self._content then
         self._content:Destroy()

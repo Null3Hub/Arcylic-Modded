@@ -252,7 +252,7 @@ function DynamicIsland.new(config: DynamicIslandConfig?)
     self._icon = config.Icon
         or (if self._window and self._window._logo then self._window._logo else nil)
         or WindowIcons.Logo
-        or "rbxassetid://94586681223401"
+        or "rbxassetid://72589331068814"
     self._executorName = config.CustomChip or config.Executor or detectExecutorName()
     self._baseWidth = config.Width or IslandSizes.Width or 516
     self._compactHeight = config.CompactHeight or IslandSizes.CompactHeight or 46
@@ -691,22 +691,16 @@ function DynamicIsland:_BuildGui()
     )
     leftLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 
-    -- Library icon tile + status indicator dot
-    local iconSize = IslandSizes.IconSize or 28
+    -- Library icon (borderless, crisp {0, 34}, {0, 34} without status signal dot)
+    local iconSize = 34
     self._iconTile = Create.Instance("Frame", {
         Name = "IconTile",
-        BackgroundColor3 = Colors.Secondary,
-        BackgroundTransparency = 0.04,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Size = UDim2.fromOffset(iconSize, iconSize),
         LayoutOrder = 1,
         ZIndex = baseZ + 2,
         Parent = self._leftRow,
-    })
-    Create.Corner(self._iconTile, IslandSizes.IconCorner or 8)
-    self._iconStroke = Create.Stroke(self._iconTile, Colors.Border, 0.15, 1, {
-        BorderStrokePosition = Enum.BorderStrokePosition.Inner,
-        LineJoinMode = Enum.LineJoinMode.Round,
     })
 
     self._iconImage = Create.Instance("ImageLabel", {
@@ -714,36 +708,12 @@ function DynamicIsland:_BuildGui()
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(18, 18),
+        Size = UDim2.fromOffset(34, 34),
         ScaleType = Enum.ScaleType.Fit,
         ZIndex = baseZ + 3,
         Parent = self._iconTile,
     })
-    Create.ApplyIcon(self._iconImage, self._icon, "rbxassetid://94586681223401")
-
-    self._indicatorCutout = Create.Instance("Frame", {
-        Name = "StatusCutout",
-        BackgroundColor3 = Colors.Background,
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(0.65, 0.65),
-        Position = UDim2.fromScale(1, 1),
-        Size = UDim2.fromOffset(9, 9),
-        ZIndex = baseZ + 4,
-        Parent = self._iconTile,
-    })
-    Create.Corner(self._indicatorCutout, Sizes.Corner.Full or 100)
-
-    self._indicatorDot = Create.Instance("Frame", {
-        Name = "StatusDot",
-        BackgroundColor3 = self:_ResolveIndicatorColor(self._indicatorState),
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(5, 5),
-        ZIndex = baseZ + 5,
-        Parent = self._indicatorCutout,
-    })
-    Create.Corner(self._indicatorDot, Sizes.Corner.Full or 100)
+    Create.ApplyIcon(self._iconImage, self._icon, "rbxassetid://72589331068814")
 
     -- Library name
     self._titleLabel = Create.Instance("TextLabel", {
@@ -2073,10 +2043,15 @@ function DynamicIsland:ApplyTheme()
         then (Colors.AccentBorder or Colors.Border)
         else Colors.Border
 
-    self._iconTile.BackgroundColor3 = Colors.Secondary
-    self._iconStroke.Color = Colors.Border
-    self._indicatorCutout.BackgroundColor3 = Colors.Background
-    self._indicatorDot.BackgroundColor3 = self:_ResolveIndicatorColor(self._indicatorState)
+    if self._iconStroke then
+        self._iconStroke.Color = Colors.Border
+    end
+    if self._indicatorCutout then
+        self._indicatorCutout.BackgroundColor3 = Colors.Background
+    end
+    if self._indicatorDot then
+        self._indicatorDot.BackgroundColor3 = self:_ResolveIndicatorColor(self._indicatorState)
+    end
 
     self._titleLabel.TextColor3 = Colors.Text
     self._timeLabel.TextColor3 = Colors.Text
@@ -2393,7 +2368,7 @@ end
 function DynamicIsland:SetIcon(icon: (string | number)?)
     self._icon = icon
     if self._iconImage and self._iconImage.Parent then
-        Create.ApplyIcon(self._iconImage, icon, "rbxassetid://94586681223401")
+        Create.ApplyIcon(self._iconImage, icon, "rbxassetid://72589331068814")
     end
 end
 
