@@ -163,7 +163,6 @@ local window = Library.CreateWindow({
     Title = "Acrylic UI",
     Subtitle = "acrylic.library",
     ConfigFolder = "ArcylicExecutorExample",
-    Logo = "rbxassetid://72589331068814",
     Size = { Width = 760, Height = 520 },
     ToggleKey = Enum.KeyCode.RightControl,
     ClampToViewport = true,
@@ -171,7 +170,6 @@ local window = Library.CreateWindow({
 
 local dynamicIsland = window:CreateDynamicIsland({
     Title = "Acrylic UI",
-    Icon = "rbxassetid://72589331068814",
     Duration = 4,
 })
 

@@ -84,7 +84,6 @@ export type WindowConfig = {
     HelpText: string?,
     OnHelp: (() -> ())?,
     OnSettings: (() -> ())?,
-    Logo: string?,
     Size: { Width: number, Height: number }?,
     ToggleKey: Enum.KeyCode?,
     ConfigFolder: string?,
@@ -265,7 +264,7 @@ function Window.new(config: WindowConfig?)
     self._helpText = config.HelpText
     self._onHelp = config.OnHelp
     self._onSettings = config.OnSettings
-    self._logo = config.Logo or WindowIcons.Logo or "rbxassetid://72589331068814"
+    self._logo = "rbxassetid://72589331068814"
     self._clampToViewport = clampToViewport
     self._size = resolvedSize
     self._minSize = minSize
@@ -2797,18 +2796,6 @@ function Window:SetToggleKey(keyCode: Enum.KeyCode)
 end
 
 --[[
-    Sets the topbar logo image.
-
-    @param assetId string? - Roblox asset ID. Defaults to the built-in logo.
-]]
-function Window:Logo(assetId: string?)
-    if self._logoIcon then
-        self._logo = assetId or WindowIcons.Logo or "rbxassetid://72589331068814"
-        Create.ApplyIcon(self._logoIcon, self._logo)
-    end
-end
-
---[[
     Shows a notification
 
     @param config NotificationConfig - Notification configuration
@@ -2832,7 +2819,7 @@ function Window:CreateDynamicIsland(config: DynamicIsland.DynamicIslandConfig?)
     resolvedConfig.Window = self
     resolvedConfig.Parent = resolvedConfig.Parent or self._screenGui
     resolvedConfig.Title = resolvedConfig.Title or self._title
-    resolvedConfig.Icon = resolvedConfig.Icon or self._logo
+    resolvedConfig.Icon = self._logo
     if resolvedConfig.Visible == nil and self._dynamicIslandVisible ~= nil then
         resolvedConfig.Visible = self._dynamicIslandVisible
     end

@@ -170,7 +170,6 @@ export type NotificationConfig = {
 
 export type DynamicIslandConfig = {
     Title: string?,
-    Icon: IconValue?,
     Executor: string?,
     CustomChip: string?,
     Fps: (number | string)?,
@@ -227,7 +226,6 @@ export type DynamicIslandObject = {
     Collapse: (self: DynamicIslandObject) -> (),
     Configure: (self: DynamicIslandObject, updates: DynamicIslandConfig) -> (),
     SetTitle: (self: DynamicIslandObject, title: string) -> (),
-    SetIcon: (self: DynamicIslandObject, icon: IconValue?) -> (),
     SetExecutor: (self: DynamicIslandObject, name: string) -> (),
     SetCustomChip: (self: DynamicIslandObject, text: string?) -> (),
     SetFps: (self: DynamicIslandObject, valueOrText: (number | string)?) -> (),

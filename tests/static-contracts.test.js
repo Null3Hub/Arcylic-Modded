@@ -133,6 +133,10 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
   assertIncludes(`${uiRoot}/Core/Window.luau`, 'Name = "SpotlightInput"');
   assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_ApplyMouseUnlockState");
   assertIncludes(`${uiRoot}/Core/Window.luau`, 'Name = "ModalMouseUnlocker"');
+  assertIncludes(`${uiRoot}/Core/Window.luau`, 'self._logo = "rbxassetid://72589331068814"');
+  assertNotIncludes(`${uiRoot}/Core/Window.luau`, "function Window:Logo(");
+  assertIncludes(`${uiRoot}/Components/DynamicIsland.luau`, 'self._icon = "rbxassetid://72589331068814"');
+  assertNotIncludes(`${uiRoot}/Components/DynamicIsland.luau`, "function DynamicIsland:SetIcon(");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "rbxthumb://type=GameIcon&id=");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "tostring(game.GameId)");
   assertIncludes(bentoPath, "function row:StatCard");

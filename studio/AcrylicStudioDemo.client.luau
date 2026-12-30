@@ -45,7 +45,6 @@ window = AcrylicUI.CreateWindow({
 
 local dynamicIsland = window:CreateDynamicIsland({
     Title = "Acrylic UI",
-    Icon = "rbxassetid://72589331068814",
     Duration = 4,
 })
 

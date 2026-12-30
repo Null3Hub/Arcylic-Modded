@@ -36,7 +36,6 @@ export type DockEdge = "Top"
 
 export type DynamicIslandConfig = {
     Title: string?,
-    Icon: (string | number)?,
     Executor: string?,
     CustomChip: string?,
     Fps: (number | string)?,
@@ -249,10 +248,7 @@ function DynamicIsland.new(config: DynamicIslandConfig?)
         or (if self._window and self._window._title then self._window._title else nil)
         or IslandDefaults.Title
         or "Acrylic UI"
-    self._icon = config.Icon
-        or (if self._window and self._window._logo then self._window._logo else nil)
-        or WindowIcons.Logo
-        or "rbxassetid://72589331068814"
+    self._icon = "rbxassetid://72589331068814"
     self._executorName = config.CustomChip or config.Executor or detectExecutorName()
     self._baseWidth = config.Width or IslandSizes.Width or 516
     self._compactHeight = config.CompactHeight or IslandSizes.CompactHeight or 46
@@ -2365,13 +2361,6 @@ function DynamicIsland:SetTitle(title: string)
     end
 end
 
-function DynamicIsland:SetIcon(icon: (string | number)?)
-    self._icon = icon
-    if self._iconImage and self._iconImage.Parent then
-        Create.ApplyIcon(self._iconImage, icon, "rbxassetid://72589331068814")
-    end
-end
-
 function DynamicIsland:SetExecutor(name: string)
     self._executorName = tostring(name or "")
     if self._execLabel and self._execLabel.Parent then
@@ -2687,9 +2676,6 @@ function DynamicIsland:Configure(updates: DynamicIslandConfig)
     end
     if updates.Title ~= nil then
         self:SetTitle(updates.Title)
-    end
-    if updates.Icon ~= nil then
-        self:SetIcon(updates.Icon)
     end
     if updates.Executor ~= nil then
         self:SetExecutor(updates.Executor)
