@@ -710,7 +710,7 @@ end
 function Create.IsSectionRowParent(parent: Instance?): boolean
     local current = parent
     local depth = 0
-    while current and depth < 4 do
+    while current and depth < 6 do
         if current:GetAttribute("SectionCardBody") == true then
             return true
         end
@@ -787,6 +787,24 @@ function Create.Blockable(target: any, frame: Instance)
 
     function target:IsBlocked(): boolean
         return self._blocked == true
+    end
+end
+
+function Create.ApplyHighestScreenPriority(screenGui: ScreenGui)
+    if not screenGui or not screenGui:IsA("ScreenGui") then
+        return
+    end
+
+    screenGui.IgnoreGuiInset = true
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+    screenGui.DisplayOrder = Constants.Layers.DisplayOrder or 2147483647
+    screenGui.ResetOnSpawn = false
+
+    pcall(function()
+        (screenGui :: any).OnTopOfCoreBlur = true
+    end)
+    if Services.Protection and type(Services.Protection.SetHiddenProperty) == "function" then
+        pcall(Services.Protection.SetHiddenProperty, screenGui, "OnTopOfCoreBlur", true)
     end
 end
 

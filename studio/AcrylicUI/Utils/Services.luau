@@ -63,6 +63,8 @@ if type(ProtectGui) ~= "function" then
     end
 end
 
+local SetHiddenProperty = safeGet("sethiddenproperty") or safeGet("set_hidden_property")
+
 local Services = {
     TweenService = cloneref(game:GetService("TweenService")),
     UserInputService = cloneref(game:GetService("UserInputService")),
@@ -74,9 +76,44 @@ local Services = {
     TextService = cloneref(game:GetService("TextService")),
 }
 
+local function getSafeParent(): Instance?
+    local okCore, coreGui = pcall(function()
+        local service = cloneref(game:GetService("CoreGui"))
+        local _ = service:FindFirstChild("")
+        return service
+    end)
+
+    for _, fnName in ipairs({ "gethui", "get_hidden_gui" }) do
+        local getter = safeGet(fnName)
+        if type(getter) == "function" then
+            local ok, res = pcall(getter)
+            if ok and typeof(res) == "Instance" then
+                local nestedInScreenGui = res:IsA("ScreenGui")
+                    or res:FindFirstAncestorOfClass("ScreenGui") ~= nil
+                if not nestedInScreenGui or not (okCore and typeof(coreGui) == "Instance") then
+                    return res
+                end
+            end
+        end
+    end
+
+    if okCore and typeof(coreGui) == "Instance" then
+        return coreGui
+    end
+
+    local localPlayer = Services.Players.LocalPlayer
+    if localPlayer then
+        return localPlayer:WaitForChild("PlayerGui")
+    end
+
+    return nil
+end
+
 Services.Protection = {
     cloneref = cloneref,
     ProtectGui = ProtectGui,
+    GetSafeParent = getSafeParent,
+    SetHiddenProperty = SetHiddenProperty,
 }
 
 return Services

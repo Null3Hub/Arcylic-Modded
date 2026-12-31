@@ -122,9 +122,18 @@ for (const uiRoot of ["src", "studio/AcrylicUI"]) {
   assertIncludes(bentoPath, "function Bento.StatusCard");
   assertIncludes(bentoPath, "function Bento.Row");
   assertIncludes(bentoPath, "function Bento.Columns");
+  assertIncludes(bentoPath, "local maxButtonsPerRow = 2");
+  assertIncludes(bentoPath, 'Name = "BentoButtonPair"');
+  assertIncludes(bentoPath, "local function placeFullWidthElement");
+  assertIncludes(`${uiRoot}/Components/Keybind.luau`, "TextTruncate = Enum.TextTruncate.AtEnd");
   assertIncludes(bentoPath, "function Bento.SectionGrid");
   assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.IsSectionRowParent");
   assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.GetRowTransparencies");
+  assertIncludes(`${uiRoot}/Utils/Create.luau`, "function Create.ApplyHighestScreenPriority");
+  assertIncludes(`${uiRoot}/Constants/Layers.luau`, "DisplayOrder = 2147483647");
+  assertIncludes(`${uiRoot}/Utils/Services.luau`, "GetSafeParent = getSafeParent");
+  assertIncludes(`${uiRoot}/Utils/Services.luau`, "SetHiddenProperty = SetHiddenProperty");
+  assertIncludes(`${uiRoot}/Core/Window.luau`, "Create.ApplyHighestScreenPriority");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_SyncResponsivePadding");
   assertIncludes(`${uiRoot}/Core/Window.luau`, "function Window:_SyncTopBarLayout");
   assertIncludes(`${uiRoot}/Core/Window.luau`, 'Name = "HeaderSearchTrigger"');

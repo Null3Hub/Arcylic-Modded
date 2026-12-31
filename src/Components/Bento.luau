@@ -624,84 +624,60 @@ function Bento.ItemRow(parent: Instance, window, config)
     return row
 end
 
-local function attachContainerElementFactories(target, container: Instance, window, elementsList)
-    local function addEl(el)
-        if elementsList then
-            table.insert(elementsList, el)
-        end
-        return el
-    end
-
-    target.Paragraph = function(_self, config)
+local ROW_ELEMENT_CREATORS = {
+    Paragraph = function(container: Instance, methodConfig, _window)
         local Paragraph = require(script.Parent.Paragraph)
-        return addEl(Paragraph.new(container, config))
-    end
-
-    target.Button = function(_self, config)
-        local Button = require(script.Parent.Button)
-        return addEl(Button.new(container, config, window))
-    end
-
-    target.Toggle = function(_self, config)
+        return Paragraph.new(container, methodConfig)
+    end,
+    Toggle = function(container: Instance, methodConfig, window)
         local Toggle = require(script.Parent.Toggle)
-        return addEl(Toggle.new(container, config, window))
-    end
-
-    target.Checkbox = function(_self, config)
+        return Toggle.new(container, methodConfig, window)
+    end,
+    Checkbox = function(container: Instance, methodConfig, window)
         local Checkbox = require(script.Parent.Checkbox)
-        return addEl(Checkbox.new(container, config, window))
-    end
-
-    target.Slider = function(_self, config)
+        return Checkbox.new(container, methodConfig, window)
+    end,
+    Slider = function(container: Instance, methodConfig, window)
         local Slider = require(script.Parent.Slider)
-        return addEl(Slider.new(container, config, window))
-    end
-
-    target.Dropdown = function(_self, config)
+        return Slider.new(container, methodConfig, window)
+    end,
+    Dropdown = function(container: Instance, methodConfig, window)
         local Dropdown = require(script.Parent.Dropdown)
-        return addEl(Dropdown.new(container, config, window))
-    end
-
-    target.Keybind = function(_self, config)
+        return Dropdown.new(container, methodConfig, window)
+    end,
+    Keybind = function(container: Instance, methodConfig, window)
         local Keybind = require(script.Parent.Keybind)
-        return addEl(Keybind.new(container, config, window))
-    end
-
-    target.ColorPicker = function(_self, config)
+        return Keybind.new(container, methodConfig, window)
+    end,
+    ColorPicker = function(container: Instance, methodConfig, window)
         local ColorPicker = require(script.Parent.ColorPicker)
-        return addEl(ColorPicker.new(container, config, window))
-    end
-
-    target.TextBox = function(_self, config)
+        return ColorPicker.new(container, methodConfig, window)
+    end,
+    TextBox = function(container: Instance, methodConfig, window)
         local TextBox = require(script.Parent.TextBox)
-        return addEl(TextBox.new(container, config, window))
-    end
-
-    target.StatusCard = function(_self, config)
-        return addEl(Bento.StatusCard(container, window, config))
-    end
-
-    target.CreateCardRow = function(_self, config)
-        return addEl(Bento.CardRow(container, window, config))
-    end
-
-    target.ItemRow = function(_self, config)
-        return addEl(Bento.ItemRow(container, window, config))
-    end
-
-    target.CreateSection = function(_self, config)
+        return TextBox.new(container, methodConfig, window)
+    end,
+    StatusCard = function(container: Instance, methodConfig, window)
+        return Bento.StatusCard(container, window, methodConfig)
+    end,
+    TrackerCard = function(container: Instance, methodConfig, window)
+        local TrackerCard = require(script.Parent.TrackerCard)
+        return TrackerCard.new(container, methodConfig, window)
+    end,
+    CreateCardRow = function(container: Instance, methodConfig, window)
+        return Bento.CardRow(container, window, methodConfig)
+    end,
+    ItemRow = function(container: Instance, methodConfig, window)
+        return Bento.ItemRow(container, window, methodConfig)
+    end,
+    CreateSection = function(container: Instance, methodConfig, window)
         local ContentSection = require(script.Parent.ContentSection)
-        return addEl(ContentSection.new({ _content = container, _window = window }, config))
-    end
-
-    target.CreateRow = function(_self, config)
-        return addEl(Bento.Row(container, window, config))
-    end
-
-    target.CreateColumns = function(_self, config)
-        return Bento.Columns(container, window, config)
-    end
-end
+        return ContentSection.new({ _content = container, _window = window }, methodConfig)
+    end,
+    CreateRow = function(container: Instance, methodConfig, window)
+        return Bento.Row(container, window, methodConfig)
+    end,
+}
 
 function Bento.StatusCard(parent: Instance, window, config)
     config = config or {}
@@ -802,11 +778,13 @@ function Bento.Row(parent: Instance, window, configOrWeights)
     local config = if type(configOrWeights) == "table" and configOrWeights.Weights ~= nil
         then configOrWeights
         else { Weights = configOrWeights }
-    local weights = if type(config.Weights) == "table" and #config.Weights > 0
+    local rawWeights = if type(config.Weights) == "table" and #config.Weights > 0
         then config.Weights
         else { 0.5, 0.5 }
-    local gap = config.Gap or 10
-    local verticalSpacing = config.VerticalSpacing or 10
+    local isSectionContext = Create.IsSectionRowParent(parent)
+    local gap = config.Gap or (if isSectionContext then 6 else 10)
+    local verticalSpacing = config.VerticalSpacing or (if isSectionContext then 2 else 8)
+    local maxButtonsPerRow = 2
 
     local row = BaseComponent.new(nil, {
         Parent = parent,
@@ -822,49 +800,185 @@ function Bento.Row(parent: Instance, window, configOrWeights)
         },
     })
 
-    local layout = Create.ListLayout(
+    Create.ListLayout(
         row._frame,
-        gap,
+        verticalSpacing,
         Enum.SortOrder.LayoutOrder,
-        Enum.FillDirection.Horizontal
+        Enum.FillDirection.Vertical
     )
-    layout.VerticalAlignment = Enum.VerticalAlignment.Top
 
     row._elements = {}
     row._slots = {}
     row._nextSlot = 1
 
-    local totalWeight = 0
-    for _, rawWeight in ipairs(weights) do
-        totalWeight += math.max(tonumber(rawWeight) or 1, 0.01)
+    local nextOrder = 0
+    local function nextLayoutOrder(): number
+        nextOrder += 1
+        return nextOrder
     end
 
-    local count = #weights
-    local totalGap = math.max(0, (count - 1) * gap)
-    local assignedGap = 0
+    local activeButtonPair = nil
 
-    for index, rawWeight in ipairs(weights) do
-        local normalizedWeight = math.max(tonumber(rawWeight) or 1, 0.01) / totalWeight
-        local slotGap = if index == count
-            then (totalGap - assignedGap)
-            else math.floor(normalizedWeight * totalGap + 0.5)
-        assignedGap += slotGap
+    local function syncPairVisibility(pairFrame: Frame, slots: { Frame })
+        local anyVisible = false
+        for _, slotFrame in ipairs(slots) do
+            for _, child in ipairs(slotFrame:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then
+                    anyVisible = true
+                    break
+                end
+            end
+            if anyVisible then
+                break
+            end
+        end
+        pairFrame.Visible = anyVisible
+    end
 
-        local slotFrame = Create.Instance("Frame", {
-            Name = "Slot_" .. tostring(index),
+    local function resolvePairWeights(firstIndex: number?, secondIndex: number?): (number, number)
+        local i1 = firstIndex or 1
+        local i2 = secondIndex or 2
+        if i1 == i2 then
+            i1 = 1
+            i2 = 2
+        end
+        local w1 = math.max(tonumber(rawWeights[i1]) or 1, 0.01)
+        local w2 = math.max(tonumber(rawWeights[i2]) or tonumber(rawWeights[1]) or 1, 0.01)
+        local sum = w1 + w2
+        return w1 / sum, w2 / sum
+    end
+
+    local function allocateButtonParent(slotIndex: number?): (Frame, (buttonObj: any) -> ())
+        if activeButtonPair and activeButtonPair.count < maxButtonsPerRow then
+            local pair = activeButtonPair
+            local order1 = pair.firstSlotIndex or 1
+            local order2 = slotIndex or 2
+            if order1 == order2 then
+                order1 = 1
+                order2 = 2
+            end
+
+            local n1, n2 = resolvePairWeights(order1, order2)
+            local gap1 = math.floor(n1 * gap + 0.5)
+            local gap2 = gap - gap1
+
+            pair.firstSlot.Size = UDim2.new(n1, -gap1, 0, 0)
+            pair.firstSlot.LayoutOrder = order1
+
+            local secondSlot = Create.Instance("Frame", {
+                Name = "ButtonSlot_2",
+                BackgroundTransparency = 1,
+                Size = UDim2.new(n2, -gap2, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                LayoutOrder = order2,
+                Parent = pair.frame,
+            })
+            Create.ListLayout(secondSlot, 0)
+            table.insert(pair.slots, secondSlot)
+            pair.count += 1
+            activeButtonPair = nil
+
+            return secondSlot,
+                function(buttonObj)
+                    if buttonObj and buttonObj._frame then
+                        row:Connect(buttonObj._frame:GetPropertyChangedSignal("Visible"), function()
+                            syncPairVisibility(pair.frame, pair.slots)
+                        end)
+                    end
+                    syncPairVisibility(pair.frame, pair.slots)
+                end
+        end
+
+        local pairFrame = Create.Instance("Frame", {
+            Name = "BentoButtonPair",
             BackgroundTransparency = 1,
-            Size = UDim2.new(normalizedWeight, -slotGap, 0, 0),
+            Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            LayoutOrder = index,
+            LayoutOrder = nextLayoutOrder(),
             Parent = row._frame,
         })
-        Create.ListLayout(slotFrame, verticalSpacing)
+        local pairLayout = Create.ListLayout(
+            pairFrame,
+            gap,
+            Enum.SortOrder.LayoutOrder,
+            Enum.FillDirection.Horizontal
+        )
+        pairLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 
+        local firstSlot = Create.Instance("Frame", {
+            Name = "ButtonSlot_1",
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            LayoutOrder = 1,
+            Parent = pairFrame,
+        })
+        Create.ListLayout(firstSlot, 0)
+
+        local pair = {
+            frame = pairFrame,
+            count = 1,
+            firstSlot = firstSlot,
+            firstSlotIndex = slotIndex,
+            slots = { firstSlot },
+        }
+        activeButtonPair = pair
+
+        return firstSlot,
+            function(buttonObj)
+                if buttonObj and buttonObj._frame then
+                    row:Connect(buttonObj._frame:GetPropertyChangedSignal("Visible"), function()
+                        syncPairVisibility(pair.frame, pair.slots)
+                    end)
+                end
+                syncPairVisibility(pair.frame, pair.slots)
+            end
+    end
+
+    local function placeFullWidthElement(factoryCall: () -> any)
+        activeButtonPair = nil
+        local order = nextLayoutOrder()
+        local element = factoryCall()
+        if element then
+            table.insert(row._elements, element)
+            if element._frame then
+                element._frame.LayoutOrder = order
+            end
+        end
+        return element
+    end
+
+    local slotCount = math.max(1, #rawWeights)
+    for index = 1, slotCount do
         local slot = {
-            _frame = slotFrame,
+            _frame = row._frame,
             _elements = row._elements,
         }
-        attachContainerElementFactories(slot, slotFrame, window, row._elements)
+
+        slot.Button = function(_self, methodConfig)
+            local Button = require(script.Parent.Button)
+            local buttonParent, onPlaced = allocateButtonParent(index)
+            local buttonObj = Button.new(buttonParent, methodConfig, window)
+            table.insert(row._elements, buttonObj)
+            onPlaced(buttonObj)
+            return buttonObj
+        end
+
+        for methodName, creator in pairs(ROW_ELEMENT_CREATORS) do
+            slot[methodName] = function(_self, methodConfig)
+                return placeFullWidthElement(function()
+                    return creator(row._frame, methodConfig, window)
+                end)
+            end
+        end
+
+        slot.CreateColumns = function(_self, methodConfig)
+            local nestedRow = placeFullWidthElement(function()
+                return Bento.Row(row._frame, window, methodConfig)
+            end)
+            return nestedRow, table.unpack(nestedRow._slots)
+        end
+
         table.insert(row._slots, slot)
     end
 
@@ -887,12 +1001,17 @@ function Bento.Row(parent: Instance, window, configOrWeights)
         "ColorPicker",
         "TextBox",
         "StatusCard",
+        "TrackerCard",
         "CreateCardRow",
         "ItemRow",
         "CreateSection",
         "CreateRow",
     }) do
         row[methodName] = function(_self, methodConfig)
+            if methodName == "Button" then
+                local slot = row._slots[1]
+                return slot:Button(methodConfig)
+            end
             local slot = nextSlot()
             return slot[methodName](slot, methodConfig)
         end

@@ -340,33 +340,11 @@ function Window:_FindGuiParent(): Instance
         return self._parent
     end
 
-    local getHui = safeGet("gethui")
-    local ok, result = pcall(function()
-        if getHui then
-            return getHui()
+    if Services.Protection and type(Services.Protection.GetSafeParent) == "function" then
+        local safeParent = Services.Protection.GetSafeParent()
+        if safeParent then
+            return safeParent
         end
-        return nil
-    end)
-    if ok and result then
-        return result
-    end
-
-    local getHiddenGui = safeGet("get_hidden_gui")
-    ok, result = pcall(function()
-        if getHiddenGui then
-            return getHiddenGui()
-        end
-        return nil
-    end)
-    if ok and result then
-        return result
-    end
-
-    ok, result = pcall(function()
-        return game:GetService("CoreGui")
-    end)
-    if ok and result then
-        return result
     end
 
     return Services.Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -383,14 +361,18 @@ function Window:_CreateGui()
                 Name = RandomString.new(),
                 IgnoreGuiInset = true,
                 ZIndexBehavior = Enum.ZIndexBehavior.Global,
+                DisplayOrder = Layers.DisplayOrder or 2147483647,
                 ResetOnSpawn = false,
             })
             if Protection.ProtectGui then
                 Protection.ProtectGui(Window._sharedScreenGui)
             end
+            Create.ApplyHighestScreenPriority(Window._sharedScreenGui)
             Window._sharedScreenGui.Parent = guiParent
             Window._sharedScreenGuiCount = 0
             Window._sharedScreenGuiParent = guiParent
+        else
+            Create.ApplyHighestScreenPriority(Window._sharedScreenGui)
         end
         Window._sharedScreenGuiCount += 1
         self._screenGui = Window._sharedScreenGui
@@ -401,10 +383,15 @@ function Window:_CreateGui()
             Name = RandomString.new(),
             IgnoreGuiInset = true,
             ZIndexBehavior = Enum.ZIndexBehavior.Global,
+            DisplayOrder = Layers.DisplayOrder or 2147483647,
             ResetOnSpawn = false,
         })
         if Protection.ProtectGui then
             Protection.ProtectGui(self._screenGui)
+        end
+        Create.ApplyHighestScreenPriority(self._screenGui)
+        if guiParent:IsA("ScreenGui") then
+            Create.ApplyHighestScreenPriority(guiParent)
         end
         self._screenGui.Parent = guiParent
         self._usesSharedScreenGui = false

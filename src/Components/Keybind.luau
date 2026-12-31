@@ -91,9 +91,11 @@ function Keybind.new(parent: Instance, config, window)
         FontFace = Fonts.Medium,
         TextColor3 = Colors.TextDark,
         Text = "[" .. default.Name .. "] Press",
+        TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         TextSize = Fonts.Size.Small,
-        Size = UDim2.new(1, 0, 1, 0),
+        Size = UDim2.new(1, -8, 1, 0),
+        Position = UDim2.fromOffset(4, 0),
         Parent = self._box,
     })
 
@@ -152,6 +154,12 @@ function Keybind.new(parent: Instance, config, window)
                     KeybindDefaults.MinWidth or 24
                 )
                 else math.max(#displayText * 7 + 16, 62)
+            local frameW = self._frame.AbsoluteSize.X
+            if frameW > 0 then
+                local logicalW = frameW / math.max(0.1, Create.GetEffectiveScale(self._frame))
+                local maxBoxW = math.max(48, logicalW - 84)
+                w = math.min(w, maxBoxW)
+            end
             Tween.Create(
                 self._box,
                 { Size = UDim2.new(0, w, 0, KeybindSizes.BoxHeight or 24) },
@@ -258,6 +266,9 @@ function Keybind.new(parent: Instance, config, window)
     end)
 
     refresh()
+
+    self:Connect(self._frame:GetPropertyChangedSignal("AbsoluteSize"), refresh)
+    task.defer(refresh)
 
     self:BindTooltip({
         Title = name,

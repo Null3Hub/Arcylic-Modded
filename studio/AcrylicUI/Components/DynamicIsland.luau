@@ -346,12 +346,13 @@ function DynamicIsland:_ResolveParent(explicitParent: Instance?)
         Name = RandomString.new(),
         IgnoreGuiInset = true,
         ZIndexBehavior = Enum.ZIndexBehavior.Global,
-        DisplayOrder = 1000,
+        DisplayOrder = Layers.DisplayOrder or 2147483647,
         ResetOnSpawn = false,
     })
     if Protection.ProtectGui then
         Protection.ProtectGui(screenGui)
     end
+    Create.ApplyHighestScreenPriority(screenGui)
     screenGui.Parent = guiParent
     self._ownedScreenGui = screenGui
     self._ownsScreenGui = true

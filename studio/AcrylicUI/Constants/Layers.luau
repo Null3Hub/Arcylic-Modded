@@ -5,6 +5,8 @@
 ]]
 
 local Layers = {
+    DisplayOrder = 2147483647,
+
     Window = {
         Shadow = 0,
         Container = 1,
